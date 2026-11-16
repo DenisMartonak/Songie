@@ -152,3 +152,8 @@ class SettingsRepository {
 /// Cached YouTube Music artist photos for the stats, as one JSON map
 /// `name -> {b: browseId, p: photoUrl}`. Device-local.
 const kArtistPhotos = 'artist_photos';
+
+/// Top songs found on YouTube Music by title and artist (covers and videos
+/// for songs without one), as one JSON map `key -> {v: videoId, c: cover}`.
+/// Device-local.
+const kSongMatches = 'song_matches';

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/log.dart';
 import '../../innertube/ytm_models.dart';
 import '../../providers.dart';
+import '../../stats/song_matches.dart';
 import '../../stats/stats_models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/contrast.dart';
@@ -70,8 +73,9 @@ String _plays(int n) => n == 1 ? '1 play' : '$n plays';
 /// [note], the period's minutes with the change and a chart, then the top
 /// 10 artists and songs with pictures. [wide] is the PC layout: minutes
 /// beside the chart, the lists side by side. [mine] makes the rows your
-/// own (library songs play and keep their menu and star, cached artist
-/// photos); otherwise a friend's (YouTube songs play through YouTube).
+/// own (library songs play and keep their menu and star); otherwise a
+/// friend's. Any other song plays through YouTube, found by title and
+/// artist when it has no video, and missing covers and photos are looked up.
 ///
 /// A summary without totals (an old friend's) shows only the names.
 class ProfileStats extends ConsumerWidget {
@@ -694,7 +698,8 @@ class _ArtistRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     var photoUrl = artist.photoUrl;
     var browseId = artist.browseId;
-    if (mine) {
+    // Your own, or a friend's the summary has no photo for.
+    if (mine || photoUrl == null) {
       ref.watch(artistPhotosChangesProvider);
       final cached = ref.watch(artistPhotosProvider).of(artist.name);
       photoUrl ??= cached?.photoUrl;
@@ -738,8 +743,10 @@ class _ArtistRow extends ConsumerWidget {
 }
 
 /// A top song: square cover, title, artist, plays. Your own plays from the
-/// library and keeps its menu and star while there; a friend's plays
-/// through YouTube when it is a YouTube song, else it is shown only.
+/// library and keeps its menu and star while there. Others (a friend's, or
+/// yours no longer in the library) play through YouTube: their own video,
+/// else the song found by title and artist ([SongMatches]), which also
+/// gives the cover to a song without one.
 class _SongRow extends ConsumerWidget {
   const _SongRow({
     required this.rank,
@@ -767,15 +774,27 @@ class _SongRow extends ConsumerWidget {
             ),
           )
         : null;
+    final localArt = mine && song.artworkRef != null;
+    SongMatch? match;
+    if (!localArt && song.videoId == null) {
+      ref.watch(songMatchesChangesProvider);
+      final matches = ref.watch(songMatchesProvider);
+      match = matches.of(song.title, song.displayArtist);
+      if (match == null) {
+        unawaited(matches.want(song.title, song.displayArtist));
+      }
+    }
     final art = ProfileArt(
-      url: mine && song.artworkRef != null ? null : song.coverUrl,
+      url: localArt ? null : song.coverUrl ?? match?.coverUrl,
       artworkRef: mine ? song.artworkRef : null,
       seed: song.trackId,
       size: 56,
     );
 
-    if (!mine) {
-      final videoId = song.videoId;
+    final track = mine
+        ? ref.watch(libraryTrackProvider(song.trackId)).value
+        : null;
+    if (track == null) {
       return _RankedRow(
         rowKey: Key('profile.song.$rank'),
         rank: rank,
@@ -783,17 +802,12 @@ class _SongRow extends ConsumerWidget {
         art: art,
         title: song.title,
         subtitle: song.displayArtist,
-        onTap: videoId == null
-            ? null
-            : () => _playFriend(context, ref, videoId),
+        onTap: () => _playFromYouTube(context, ref, match),
         trailing: plays,
       );
     }
 
-    final track = ref.watch(libraryTrackProvider(song.trackId)).value;
-    final menu = track == null
-        ? null
-        : songMenuOpeners(context, ref, MenuSong.track(track));
+    final menu = songMenuOpeners(context, ref, MenuSong.track(track));
     return _RankedRow(
       rowKey: Key('profile.song.$rank'),
       rank: rank,
@@ -801,31 +815,54 @@ class _SongRow extends ConsumerWidget {
       art: art,
       title: song.title,
       subtitle: song.displayArtist,
-      onTap: track == null
-          ? null
-          : () => ref.read(playerInputsProvider).playQueue([track]),
-      onLongPress: menu?.onLongPress,
-      onSecondaryTapUp: menu?.onSecondaryTapUp,
+      onTap: () => ref.read(playerInputsProvider).playQueue([track]),
+      onLongPress: menu.onLongPress,
+      onSecondaryTapUp: menu.onSecondaryTapUp,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           ?plays,
-          if (track != null) ...[
-            FavoriteStar(song: MenuSong.track(track)),
-            SongMenuButton(
-              key: Key('profile.song.menu.$rank'),
-              song: MenuSong.track(track),
-            ),
-          ],
+          FavoriteStar(song: MenuSong.track(track)),
+          SongMenuButton(
+            key: Key('profile.song.menu.$rank'),
+            song: MenuSong.track(track),
+          ),
         ],
       ),
     );
   }
 
-  Future<void> _playFriend(
+  /// Plays the song's own video, else the one found for its title and
+  /// artist ([match] when already known).
+  Future<void> _playFromYouTube(
+    BuildContext context,
+    WidgetRef ref,
+    SongMatch? match,
+  ) async {
+    final islands = Islands.of(context);
+    final own = song.videoId;
+    if (own != null) return _playVideo(context, ref, own, song.coverUrl);
+    final found =
+        match ??
+        await ref
+            .read(songMatchesProvider)
+            .find(song.title, song.displayArtist);
+    if (!context.mounted) return;
+    if (found == null) {
+      islands.show(
+        "Couldn't find this song on YouTube Music",
+        kind: IslandKind.failure,
+      );
+      return;
+    }
+    await _playVideo(context, ref, found.videoId, found.coverUrl);
+  }
+
+  Future<void> _playVideo(
     BuildContext context,
     WidgetRef ref,
     String videoId,
+    String? cover,
   ) async {
     final islands = Islands.of(context);
     final player = ref.read(playerInputsProvider);
@@ -835,7 +872,7 @@ class _SongRow extends ConsumerWidget {
           videoId: videoId,
           title: song.title,
           artists: [YtmArtistRef(name: song.displayArtist)],
-          thumbnailUrl: song.coverUrl,
+          thumbnailUrl: cover,
         ),
       ]);
       if (tracks.isEmpty) throw StateError('the song was not stored');

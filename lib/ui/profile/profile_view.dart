@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../account/account_service.dart';
 import '../../friends/friends_backend.dart';
 import '../../friends/friends_service.dart';
+import '../../friends/stats_summary.dart';
 import '../../providers.dart';
 import '../../stats/stats_models.dart';
 import '../../theme/app_theme.dart';
@@ -105,6 +106,9 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
   FriendsService? _service;
   Object? _watch;
 
+  /// The friend's summary whose artist photos were asked for.
+  String? _photosAskedFor;
+
   @override
   void initState() {
     super.initState();
@@ -142,6 +146,22 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
       ];
       if (!mounted) return;
       await photos.fill([for (final s in periods) ...s.topArtists]);
+    } catch (_) {
+      // Photos are a nicety.
+    }
+  }
+
+  /// Looks up photos for a friend's top artists the summary has none for
+  /// (as for their local files), by name.
+  Future<void> _fillFriendPhotos(StatsSummary summary) async {
+    final photos = ref.read(artistPhotosProvider);
+    try {
+      await photos.load();
+      if (!mounted) return;
+      setState(() {});
+      await photos.fill([
+        for (final s in summary.periods.values) ...s.topArtists,
+      ], force: true);
     } catch (_) {
       // Photos are a nicety.
     }
@@ -328,6 +348,11 @@ class _ProfileViewState extends ConsumerState<ProfileView> {
     );
 
     final summary = activity?.stats;
+    final asked = summary == null ? null : '$userId ${summary.at}';
+    if (summary != null && asked != _photosAskedFor) {
+      _photosAskedFor = asked;
+      unawaited(_fillFriendPhotos(summary));
+    }
     final Widget body;
     if (activity != null && !activity.sharesStats) {
       body = message(
@@ -399,7 +424,9 @@ class _CountText extends StatelessWidget {
   }
 }
 
-/// The accent's soft glow behind the header, centered on the picture.
+/// The accent's soft glow behind the header, centered on the picture. It
+/// reaches [fade] past the header's bottom and fades out over its lower
+/// part, so it has no edge.
 class _Glow extends StatelessWidget {
   const _Glow({
     required this.wide,
@@ -407,6 +434,9 @@ class _Glow extends StatelessWidget {
     required this.width,
     required this.child,
   });
+
+  /// How far the glow reaches below the header.
+  static const double fade = 160;
 
   final bool wide;
 
@@ -419,18 +449,41 @@ class _Glow extends StatelessWidget {
   Widget build(BuildContext context) {
     final primary = Theme.of(context).colorScheme.primary;
     final x = width <= 0 ? 0.0 : avatarX / (width / 2) - 1;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: Alignment(x, wide ? -0.1 : -0.45),
-          radius: wide ? 1.4 : 0.9,
-          colors: [
-            primary.withValues(alpha: 0.18),
-            primary.withValues(alpha: 0),
-          ],
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          bottom: -fade,
+          child: IgnorePointer(
+            child: ShaderMask(
+              key: const Key('profile.glow'),
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.white, Colors.white, Colors.transparent],
+                stops: [0, 0.45, 1],
+              ).createShader(rect),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(x, wide ? -0.3 : -0.55),
+                    radius: wide ? 1.2 : 0.9,
+                    colors: [
+                      primary.withValues(alpha: 0.18),
+                      primary.withValues(alpha: 0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
-      child: child,
+        child,
+      ],
     );
   }
 }

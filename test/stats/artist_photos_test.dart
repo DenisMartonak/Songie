@@ -146,4 +146,54 @@ void main() {
     await p.dispose();
     expect(done, isTrue);
   });
+
+  group('by name', () {
+    final names = <String>[];
+    ArtistPhotos named({String? Function(String)? track}) => ArtistPhotos(
+      settings: settings,
+      saved: () async => savedMap,
+      browseIdForTrack: (t) async => track?.call(t),
+      artist: (b) async => (browseId: b, photoUrl: 'url-$b'),
+      byName: (n) async {
+        names.add(n);
+        return (browseId: 'N-$n', photoUrl: 'named-$n');
+      },
+      now: () => clock,
+    );
+
+    setUp(names.clear);
+
+    test('without a track, the name is searched', () async {
+      final p = named();
+      await p.fill([stat('A', track: null)]);
+      expect(names, ['A']);
+      expect(p.of('A'), (browseId: 'N-A', photoUrl: 'named-A'));
+    });
+
+    test('a track without a page falls back to the name', () async {
+      final p = named();
+      await p.fill([stat('A', track: 'local')]);
+      expect(names, ['A']);
+    });
+
+    test('the track page wins over the name', () async {
+      final p = named(track: (t) => 'B-$t');
+      await p.fill([stat('A', track: 'x')]);
+      expect(names, isEmpty);
+      expect(p.of('A')?.browseId, 'B-x');
+    });
+
+    test('an artist with a photo already is skipped', () async {
+      final p = named();
+      await p.fill([
+        ArtistStat(
+          name: 'A',
+          plays: 1,
+          heard: Duration.zero,
+          photoUrl: 'given',
+        ),
+      ]);
+      expect(names, isEmpty);
+    });
+  });
 }

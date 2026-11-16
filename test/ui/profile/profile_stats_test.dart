@@ -8,8 +8,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:songies/core/result.dart';
 import 'package:songies/data/settings_repository.dart';
+import 'package:songies/innertube/ytm_models.dart';
 import 'package:songies/providers.dart';
 import 'package:songies/stats/artist_photos.dart';
+import 'package:songies/stats/song_matches.dart';
 import 'package:songies/stats/stats_models.dart';
 import 'package:songies/theme/app_theme.dart';
 import 'package:songies/theme/contrast.dart';
@@ -408,11 +410,38 @@ void main() {
     expect(find.text('search: Artist 2'), findsOneWidget);
   });
 
-  uiTest("friend song with a video id plays it; without one isn't tappable", (
+  /// Song matches answering from [songs] (every query), counting searches.
+  final searches = <String>[];
+  Override matchesFrom(List<YtmSong> songs) => songMatchesProvider.overrideWith(
+    (ref) => SongMatches(
+      settings: ref.watch(settingsRepositoryProvider),
+      search: (q) async {
+        searches.add(q);
+        return songs;
+      },
+    ),
+  );
+  setUp(searches.clear);
+
+  uiTest('friend song with a video id plays it; without one, the match', (
     tester,
   ) async {
     size(tester, const Size(400, 800));
-    await pump(tester, mine: false, stats: _stats(songs: _songs(friend: true)));
+    await pump(
+      tester,
+      mine: false,
+      stats: _stats(songs: _songs(friend: true)),
+      overrides: [
+        matchesFrom(const [
+          YtmSong(
+            videoId: 'm2',
+            title: 'Song 2 (Official Audio)',
+            artists: [YtmArtistRef(name: 'Artist 2')],
+            thumbnailUrl: 'https://img/m2.jpg',
+          ),
+        ]),
+      ],
+    );
     final cover = tester.widgetList<Image>(
       find.descendant(of: key('profile.song.0'), matching: find.byType(Image)),
     );
@@ -431,14 +460,55 @@ void main() {
       findsNothing,
     );
 
-    await tapVisible(tester, 'profile.song.1');
-    expect(h.ytStore.upserted, isEmpty);
-    expect(h.player.state.queue, isEmpty);
+    // Only the song without a video is searched for, and gets a cover.
+    expect(searches, ['Song 2 Artist 2']);
+    final found = tester.widgetList<Image>(
+      find.descendant(of: key('profile.song.1'), matching: find.byType(Image)),
+    );
+    expect(found.any((i) => isNetwork(i.image, 'https://img/m2.jpg')), isTrue);
 
     await tapVisible(tester, 'profile.song.0');
     expect(h.ytStore.upserted, ['v1']);
     expect(h.player.state.queue.map((t) => t.ytVideoId), ['v1']);
     expect(h.player.state.queue.single.title, 'Song 1');
+
+    await tapVisible(tester, 'profile.song.1');
+    expect(h.ytStore.upserted, ['v1', 'm2']);
+    expect(h.player.state.queue.map((t) => t.ytVideoId), ['m2']);
+  });
+
+  uiTest('a song with no match says it was not found', (tester) async {
+    size(tester, const Size(400, 800));
+    await pump(
+      tester,
+      mine: false,
+      stats: _stats(songs: _songs(friend: true)),
+      overrides: [matchesFrom(const [])],
+    );
+    await tapVisible(tester, 'profile.song.1');
+    expect(h.player.state.queue, isEmpty);
+    expect(
+      find.text("Couldn't find this song on YouTube Music"),
+      findsOneWidget,
+    );
+  });
+
+  uiTest('own song gone from the library plays its match', (tester) async {
+    size(tester, const Size(400, 800));
+    await pump(
+      tester,
+      overrides: [
+        matchesFrom(const [
+          YtmSong(
+            videoId: 'm1',
+            title: 'Song 1',
+            artists: [YtmArtistRef(name: 'Artist 1')],
+          ),
+        ]),
+      ],
+    );
+    await tapVisible(tester, 'profile.song.0');
+    expect(h.player.state.queue.map((t) => t.ytVideoId), ['m1']);
   });
 
   uiTest("a friend song that can't be stored says it couldn't play", (
@@ -467,9 +537,14 @@ void main() {
     expect(key('profile.song.menu.0'), findsOneWidget);
     expect(key('profile.song.menu.1'), findsNothing);
 
+    // Not in the library and not found on YouTube Music.
     await tester.tap(key('profile.song.1'));
     await settle(tester);
     expect(h.player.state.queue, isEmpty);
+    expect(
+      find.text("Couldn't find this song on YouTube Music"),
+      findsOneWidget,
+    );
 
     await tester.tap(key('profile.song.0'));
     await settle(tester);

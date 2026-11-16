@@ -61,6 +61,7 @@ import 'room/room_channel.dart';
 import 'room/room_service.dart';
 import 'room/room_songs.dart';
 import 'stats/artist_photos.dart';
+import 'stats/song_matches.dart';
 import 'stats/stats_models.dart';
 import 'stats/stats_repository.dart';
 import 'theme/app_theme.dart';
@@ -1485,6 +1486,21 @@ final artistPhotosProvider = Provider<ArtistPhotos>((ref) {
       if (track == null) return null;
       return ref.read(artistLookupProvider).forTrack(track);
     },
+    byName: (name) async {
+      final r = await ref
+          .read(ytmServiceProvider)
+          .search(name, YtmSearchKind.artists);
+      if (r case Ok(:final value)) {
+        final want = looseKey(name);
+        for (final a in value.items.whereType<YtmArtist>().take(3)) {
+          if (looseKey(a.name) == want) {
+            return (browseId: a.browseId, photoUrl: a.thumbnailUrl);
+          }
+        }
+        return null;
+      }
+      throw StateError('artist search failed');
+    },
     artist: (browseId) async {
       final r = await ref.read(ytmServiceProvider).artist(browseId);
       return switch (r) {
@@ -1498,6 +1514,31 @@ final artistPhotosProvider = Provider<ArtistPhotos>((ref) {
   );
   ref.onDispose(photos.dispose);
   return photos;
+});
+
+/// Top songs found on YouTube Music, for covers and playing songs that
+/// have neither (see [SongMatches]).
+final songMatchesProvider = Provider<SongMatches>((ref) {
+  final matches = SongMatches(
+    settings: ref.watch(settingsRepositoryProvider),
+    search: (query) async {
+      final r = await ref
+          .read(ytmServiceProvider)
+          .search(query, YtmSearchKind.songs);
+      return switch (r) {
+        Ok(:final value) => value.items.whereType<YtmSong>().toList(),
+        Err(:final failure) => throw StateError('song search: $failure'),
+      };
+    },
+  );
+  ref.onDispose(matches.dispose);
+  return matches;
+});
+
+/// Counts newly found song matches, so a screen showing them redraws.
+final songMatchesChangesProvider = StreamProvider<int>((ref) {
+  var n = 0;
+  return ref.watch(songMatchesProvider).changes.map((_) => ++n);
 });
 
 /// Counts changes to the artist photos, so a screen showing them redraws.

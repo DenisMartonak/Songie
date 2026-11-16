@@ -9,7 +9,8 @@ typedef ArtistPhoto = ({String browseId, String? photoUrl});
 
 /// Finds and remembers artist photos for the stats. A saved artist's photo
 /// is used as is (a saved artist without one is looked up by its page);
-/// others are looked up through their most-played track.
+/// others are looked up through their most-played track, else by name
+/// ([byName], as for a friend's artists or local files).
 /// Answers are kept on the device; failed lookups are not, so they are
 /// asked again. Lookups run one at a time, at most once an hour.
 class ArtistPhotos {
@@ -18,6 +19,7 @@ class ArtistPhotos {
     required this.saved,
     required this.browseIdForTrack,
     required this.artist,
+    this.byName,
     this.now = DateTime.now,
   });
 
@@ -27,6 +29,9 @@ class ArtistPhotos {
   final Future<Map<String, ArtistPhoto>> Function() saved;
   final Future<String?> Function(String trackId) browseIdForTrack;
   final Future<ArtistPhoto?> Function(String browseId) artist;
+
+  /// The artist found by searching for their name; null when none matches.
+  final Future<ArtistPhoto?> Function(String name)? byName;
   final DateTime Function() now;
 
   final _photos = <String, ArtistPhoto>{};
@@ -85,6 +90,8 @@ class ArtistPhotos {
       savedNow = await saved();
     } catch (_) {}
     for (final a in artists) {
+      // A friend's summary may carry the photo already.
+      if (a.photoUrl != null) continue;
       final s = savedNow[a.name];
       if (s != null && s.photoUrl != null) {
         if (_photos[a.name] != s) {
@@ -99,11 +106,13 @@ class ArtistPhotos {
         continue;
       }
       final track = a.sampleTrackId;
-      if (s == null && track == null) continue;
+      final named = byName;
+      if (s == null && track == null && named == null) continue;
       try {
-        final id = s?.browseId ?? await browseIdForTrack(track!);
-        if (id == null) continue;
-        final found = await artist(id);
+        final id =
+            s?.browseId ??
+            (track == null ? null : await browseIdForTrack(track));
+        final found = id != null ? await artist(id) : await named?.call(a.name);
         if (found == null) continue;
         _photos[a.name] = found;
         changed = true;
