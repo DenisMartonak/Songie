@@ -445,14 +445,15 @@ void main() {
       expect(find.byType(NowPlayingPage), findsOneWidget);
     });
 
-    uiTest('on desktop, a mouse drag on the header closes it', (tester) async {
+    uiTest('on desktop, a mouse drag on the player column closes it, with '
+        'the queue on the right', (tester) async {
       await pumpApp(tester, size: const Size(1280, 800));
       await playThree(tester);
       await tester.tap(find.byKey(const Key('nowPlaying.tab.queue')));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       final gesture = await tester.startGesture(
-        tester.getCenter(find.text('NOW PLAYING')),
+        tester.getCenter(art()),
         kind: PointerDeviceKind.mouse,
       );
       for (var i = 0; i < 10; i++) {
@@ -886,17 +887,18 @@ void main() {
       expect(tester.widget<Hero>(find.byType(Hero)).tag, 'np-art');
     });
 
-    uiTest('the player bar keeps its artwork with the panel open', (
+    uiTest('the player bar keeps its artwork under the open page', (
       tester,
     ) async {
       await pumpShellPart(tester, const PlayerBar());
       GoRouter.of(tester.element(find.byType(PlayerBar))).push('/now-playing');
       await settle(tester);
       expect(find.byKey(const Key('nowPlaying.panel')), findsOneWidget);
+      // The page covers the window; the bar below still has its artwork.
       expect(
         find.descendant(
-          of: find.byType(PlayerBar),
-          matching: find.byType(Artwork),
+          of: find.byType(PlayerBar, skipOffstage: false),
+          matching: find.byType(Artwork, skipOffstage: false),
         ),
         findsOneWidget,
       );

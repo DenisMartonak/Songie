@@ -101,11 +101,10 @@ class FontService {
   final Directory _fontsDir;
   final FontRegistrar _register;
 
-  final List<String> bundledFamilies = const [
-    'Inter',
-    'Outfit',
-    'JetBrains Mono',
-  ];
+  /// The families shipped with the app (also the lyrics font picker's).
+  static const List<String> bundled = ['Inter', 'Outfit', 'JetBrains Mono'];
+
+  final List<String> bundledFamilies = bundled;
 
   /// Imported families registered on this device, so [resolveFamily] is sync.
   final Set<String> _registered = {};

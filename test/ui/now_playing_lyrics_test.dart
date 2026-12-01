@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:songies/lyrics/lyrics.dart';
 import 'package:songies/lyrics/lyrics_service.dart';
 import 'package:songies/providers.dart';
+import 'package:songies/ui/lyrics/lyrics_controls.dart';
 import 'package:songies/ui/lyrics/lyrics_strip.dart';
 import 'package:songies/ui/lyrics/lyrics_view.dart';
 import 'package:songies/ui/now_playing/now_playing_header.dart';
@@ -168,7 +169,7 @@ void main() {
     });
   });
 
-  group('desktop dialog (1280x800)', () {
+  group('desktop (1280x800)', () {
     uiTest('the Lyrics tab shows the lyrics view', (tester) async {
       await pumpApp(tester, size: const Size(1280, 800));
       expect(find.byKey(const Key('nowPlaying.panel')), findsOneWidget);
@@ -184,6 +185,98 @@ void main() {
       expect(find.textContaining('First invented line'), findsOneWidget);
       // The player bar already shows the song on desktop.
       expect(find.byType(LyricsStrip), findsNothing);
+    });
+  });
+
+  group('SON-11 layout', () {
+    Finder inPage(Finder f) =>
+        find.descendant(of: find.byType(NowPlayingPage), matching: f);
+
+    uiTest('desktop: the player on the left, the lyrics on the right, the '
+        'lyrics controls in the top bar', (tester) async {
+      await pumpApp(tester, size: const Size(1280, 800));
+      final art = tester.getRect(find.byKey(const Key('nowPlaying.art')));
+      final lyrics = tester.getRect(find.byKey(const Key('nowPlaying.lyrics')));
+      expect(art.right, lessThan(lyrics.left));
+      expect(find.textContaining('First invented line'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(NowPlayingTopBar),
+          matching: find.byType(LyricsControls),
+        ),
+        findsOneWidget,
+      );
+      // No player tab on desktop: the player is always there.
+      expect(find.byKey(const Key('nowPlaying.tab.player')), findsNothing);
+      expect(find.byType(LyricsStrip), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    uiTest('desktop: the Queue switch shows the queue instead of the lyrics', (
+      tester,
+    ) async {
+      await pumpApp(tester, size: const Size(1280, 800));
+      await tapTab(tester, 'queue');
+      expect(find.byType(NowPlayingQueue), findsOneWidget);
+      expect(find.byType(LyricsView), findsNothing);
+      // The font and timing belong to the lyrics.
+      expect(find.byType(LyricsControls), findsNothing);
+      await tapTab(tester, 'lyrics');
+      expect(find.byType(LyricsView), findsOneWidget);
+    });
+
+    uiTest('desktop: the volume slider sets the volume; the icon mutes and '
+        'unmutes', (tester) async {
+      await pumpApp(tester, size: const Size(1280, 800));
+      final slider = find.byKey(const Key('nowPlaying.volume'));
+      expect(slider, findsOneWidget);
+      final rect = tester.getRect(slider);
+      await tester.tapAt(Offset(rect.left + rect.width * 0.25, rect.center.dy));
+      await settle(tester);
+      final volume = h.player.state.volume;
+      expect(volume, closeTo(0.25, 0.08));
+      await tester.tap(find.byKey(const Key('nowPlaying.mute')));
+      await settle(tester);
+      expect(h.player.state.volume, 0);
+      await tester.tap(find.byKey(const Key('nowPlaying.mute')));
+      await settle(tester);
+      expect(h.player.state.volume, volume);
+    });
+
+    uiTest('desktop: the window buttons sit in the top bar with a custom '
+        'title bar', (tester) async {
+      await pumpApp(tester, size: const Size(1280, 800));
+      expect(
+        find.descendant(
+          of: find.byType(NowPlayingTopBar),
+          matching: find.byKey(const Key('window.close')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    uiTest('the + opens Add to playlist for the playing song', (tester) async {
+      await pumpApp(tester);
+      await tester.tap(
+        inPage(find.byKey(const Key('nowPlaying.addToPlaylist'))),
+      );
+      await settle(tester);
+      expect(find.byKey(const Key('addToPlaylist.sheet')), findsOneWidget);
+    });
+
+    uiTest('phone: the Lyrics tab has the font and timing controls; no '
+        'volume slider', (tester) async {
+      await pumpApp(tester);
+      expect(find.byKey(const Key('nowPlaying.volume')), findsNothing);
+      await tapTab(tester, 'lyrics');
+      expect(find.byType(LyricsControls), findsOneWidget);
+      await tester.tap(find.byKey(const Key('lyrics.offset.sooner')));
+      await settle(tester);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('lyrics.offset'))).data,
+        '+0.1 s',
+      );
+      expect(tester.takeException(), isNull);
     });
   });
 }

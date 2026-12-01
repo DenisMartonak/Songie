@@ -80,7 +80,7 @@ class TitleBar extends ConsumerWidget {
                   children: [
                     const AccountButton(),
                     const SizedBox(width: 8),
-                    _WindowButtons(controls: ref.watch(windowControlsProvider)),
+                    WindowButtons(controls: ref.watch(windowControlsProvider)),
                   ],
                 ),
               ),
@@ -181,16 +181,17 @@ class ShellSearchField extends ConsumerWidget {
   );
 }
 
-class _WindowButtons extends StatefulWidget {
-  const _WindowButtons({required this.controls});
+/// Minimize, maximize/restore and close, for a custom title bar.
+class WindowButtons extends StatefulWidget {
+  const WindowButtons({required this.controls, super.key});
 
   final WindowControls controls;
 
   @override
-  State<_WindowButtons> createState() => _WindowButtonsState();
+  State<WindowButtons> createState() => _WindowButtonsState();
 }
 
-class _WindowButtonsState extends State<_WindowButtons> {
+class _WindowButtonsState extends State<WindowButtons> {
   bool _maximized = false;
   StreamSubscription<bool>? _sub;
 

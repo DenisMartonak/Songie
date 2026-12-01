@@ -171,11 +171,20 @@ void main() {
       expect(find.byIcon(Icons.download_done), findsOneWidget);
     });
 
-    uiTest('the art is at most 360 square', (tester) async {
-      await pumpApp(tester, size: const Size(1000, 1200));
+    uiTest('on a phone the art is at most 360 square', (tester) async {
+      await pumpApp(tester, size: const Size(700, 1400));
       await playThree(tester);
       final size = tester.getSize(find.byKey(const Key('nowPlaying.art')));
       expect(size.width, lessThanOrEqualTo(360));
+      expect(size.width, size.height);
+    });
+
+    uiTest('on desktop the art is at most 560 square', (tester) async {
+      await pumpApp(tester, size: const Size(2400, 1400));
+      await playThree(tester);
+      final size = tester.getSize(find.byKey(const Key('nowPlaying.art')));
+      expect(size.width, greaterThan(360));
+      expect(size.width, lessThanOrEqualTo(560));
       expect(size.width, size.height);
     });
 
@@ -561,16 +570,13 @@ void main() {
       expect(find.byType(NowPlayingPage), findsNothing);
     });
 
-    uiTest('on desktop it is a panel over the still-visible shell', (
-      tester,
-    ) async {
+    uiTest('on desktop it fills the window (SON-11)', (tester) async {
       await pumpApp(tester, size: const Size(1280, 800));
       await playThree(tester);
       expect(find.byType(NowPlayingPage), findsOneWidget);
-      expect(find.text('Shell stub'), findsOneWidget);
-      final panel = tester.getSize(find.byKey(const Key('nowPlaying.panel')));
-      expect(panel.width, lessThan(1280));
-      expect(panel.height, lessThanOrEqualTo(800));
+      expect(find.text('Shell stub'), findsNothing);
+      final panel = tester.getRect(find.byKey(const Key('nowPlaying.panel')));
+      expect(panel, const Rect.fromLTWH(0, 0, 1280, 800));
     });
 
     uiTest('on desktop, the X closes it', (tester) async {
@@ -579,13 +585,6 @@ void main() {
       await settle(tester);
       expect(find.byType(NowPlayingPage), findsNothing);
       expect(find.text('Shell stub'), findsOneWidget);
-    });
-
-    uiTest('on desktop, tapping outside the panel closes it', (tester) async {
-      await pumpApp(tester, size: const Size(1280, 800));
-      await tester.tapAt(const Offset(20, 20));
-      await settle(tester);
-      expect(find.byType(NowPlayingPage), findsNothing);
     });
 
     uiTest('on desktop, swiping the panel down closes it', (tester) async {

@@ -1249,6 +1249,22 @@ final wifiOnlyStreamingSettingProvider = StreamProvider.autoDispose<bool>(
       .watchBool(kWifiOnlyStreaming, fallback: false),
 );
 
+/// The lyrics' font family on this device; null means the theme's.
+final lyricsFontProvider = StreamProvider.autoDispose<String?>(
+  (ref) => ref.watch(settingsRepositoryProvider).watchString(kLyricsFont),
+);
+
+/// A song's lyrics timing nudge on this device (zero unless changed);
+/// positive shows each line sooner.
+final lyricsOffsetProvider = StreamProvider.autoDispose
+    .family<Duration, String>(
+      (ref, trackId) => ref
+          .watch(settingsRepositoryProvider)
+          .watchString('$kLyricsOffsetPrefix$trackId')
+          .map((v) => Duration(milliseconds: int.tryParse(v ?? '') ?? 0))
+          .distinct(),
+    );
+
 /// A playlist page's sort on this device (Default unless changed).
 final playlistSortProvider = StreamProvider.autoDispose
     .family<PlaylistSort, String>(

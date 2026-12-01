@@ -165,3 +165,10 @@ const kLibraryCards = 'library_cards';
 /// A playlist page's sort (a `PlaylistSort` name), under
 /// `playlist_sort:<playlist id>`. Device-local.
 const kPlaylistSortPrefix = 'playlist_sort:';
+
+/// The lyrics' font family (SON-11); unset means the theme's. Device-local.
+const kLyricsFont = 'lyrics_font';
+
+/// A song's lyrics timing nudge in milliseconds, under
+/// `lyrics_offset:<track id>`; positive shows each line sooner. Device-local.
+const kLyricsOffsetPrefix = 'lyrics_offset:';

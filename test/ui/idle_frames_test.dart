@@ -28,6 +28,7 @@ import 'package:songies/ui/shell/window_controls.dart';
 import 'package:songies/ui/ytm/ytm_shelf_row.dart';
 
 import '../helpers/fake_audio_backend.dart';
+import '../helpers/lyrics_stubs.dart';
 
 /// Long enough to make the Now Playing title scroll while playing.
 const _longTitle =
@@ -104,6 +105,7 @@ void main() {
       ProviderScope(
         overrides: [
           playerServiceProvider.overrideWithValue(player),
+          ...lyricsStubOverrides(),
           initialThemeSpecProvider.overrideWithValue(ThemeSpec.albumGlow),
           activeThemeProvider.overrideWith(
             (ref) => Stream.value(
@@ -221,9 +223,9 @@ void main() {
         openNowPlaying(router);
         await tester.pumpAndSettle();
         expect(find.byType(NowPlayingPage), findsOneWidget);
-        // On desktop Now Playing is a see-through panel: the shell behind it
-        // stays painted and must be still too.
-        if (size.width >= 720) expect(find.byType(HomePage), findsOneWidget);
+        // Now Playing fills the window on both layouts (SON-11): the shell
+        // stays built behind it, offstage.
+        expect(find.byType(HomePage, skipOffstage: false), findsOneWidget);
         expectIdle(tester, 'paused on Now Playing');
 
         // And it stays idle: no timer wakes anything up later.

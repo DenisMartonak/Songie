@@ -42,6 +42,7 @@ import 'package:songies/ui/account/avatar.dart';
 
 import '../account/fake_account_backend.dart';
 import '../helpers/fake_audio_backend.dart';
+import '../helpers/lyrics_stubs.dart';
 
 Track track(String id) => Track(
   id: id,
@@ -142,6 +143,7 @@ void main() {
       ProviderScope(
         overrides: [
           playerServiceProvider.overrideWithValue(player),
+          ...lyricsStubOverrides(),
           playlistsProvider.overrideWith((ref) => Stream.value(_playlists)),
           recentPlaylistIdsProvider.overrideWith(
             (ref) => Stream.value(const []),

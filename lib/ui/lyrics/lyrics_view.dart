@@ -20,9 +20,10 @@ import '../motion/visible_ticker.dart';
 import '../now_playing/now_playing_page.dart'
     show blurWorstCaseBottom, blurWorstCaseTop;
 
-/// How big the lyrics are: [large] fills the phone's Lyrics tab, [compact]
-/// suits the desktop side panel.
-enum LyricsDensity { large, compact }
+/// How big the lyrics are: [stage] fills the desktop Now Playing's lyrics
+/// column, [large] the phone's Lyrics tab, [compact] suits the desktop side
+/// panel.
+enum LyricsDensity { stage, large, compact }
 
 /// The playing song's lyrics. Timed lyrics follow playback and seek on tap;
 /// plain ones are shown in full. While mounted it also asks the lyrics
@@ -82,7 +83,11 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
       playerViewStateProvider.select((s) => s.value?.current?.id),
     );
     if (id == null) return const SizedBox.shrink();
-    final style = _LyricsStyle.of(context, widget.density);
+    final style = _LyricsStyle.of(
+      context,
+      widget.density,
+      family: ref.watch(lyricsFontProvider).value,
+    );
     // A song this device doesn't have has no lyrics to look up.
     final unknown = ref.watch(
       playerViewStateProvider.select(
@@ -105,6 +110,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
       LyricsShown(:final lyrics) when lyrics.kind == LyricsKind.synced =>
         _SyncedLyrics(
           key: ValueKey((id, lyrics)),
+          trackId: id,
           lyrics: lyrics,
           style: style,
         ),
@@ -135,15 +141,23 @@ class _LyricsStyle {
     required this.lineGap,
   });
 
-  factory _LyricsStyle.of(BuildContext context, LyricsDensity density) {
+  /// [family] is the lyrics font picked on this device; null keeps the
+  /// theme's.
+  factory _LyricsStyle.of(
+    BuildContext context,
+    LyricsDensity density, {
+    String? family,
+  }) {
     final colors = Theme.of(context).extension<SongiesColors>()!;
-    final large = density == LyricsDensity.large;
+    final large = density != LyricsDensity.compact;
+    final stage = density == LyricsDensity.stage;
     final base = Theme.of(context).textTheme.bodyLarge ?? const TextStyle();
     return _LyricsStyle(
       colors: colors,
       // Big enough that only a few lines show at once.
       line: base.copyWith(
-        fontSize: large ? 34 : 24,
+        fontFamily: family,
+        fontSize: stage ? 40 : (large ? 34 : 24),
         fontWeight: FontWeight.w800,
         height: 1.25,
       ),
@@ -155,8 +169,8 @@ class _LyricsStyle {
         color: colors.mutedText,
         height: 1.4,
       ),
-      padding: large ? 24 : 20,
-      lineGap: large ? 20 : 14,
+      padding: stage ? 32 : (large ? 24 : 20),
+      lineGap: stage ? 28 : (large ? 20 : 14),
     );
   }
 
@@ -197,9 +211,33 @@ const double _anchor = 0.35;
 /// How long following stays paused after the user's last scroll.
 const Duration _resumeAfter = Duration(seconds: 5);
 
-class _SyncedLyrics extends ConsumerStatefulWidget {
-  const _SyncedLyrics({required this.lyrics, required this.style, super.key});
+/// Fades the lyrics out towards the top and bottom edges (key `lyrics.fade`).
+Widget _edgeFade(Widget child) => ShaderMask(
+  key: const Key('lyrics.fade'),
+  blendMode: BlendMode.dstIn,
+  shaderCallback: (rect) => const LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      Color(0x00000000),
+      Color(0xFF000000),
+      Color(0xFF000000),
+      Color(0x00000000),
+    ],
+    stops: [0, 0.14, 0.82, 1],
+  ).createShader(rect),
+  child: child,
+);
 
+class _SyncedLyrics extends ConsumerStatefulWidget {
+  const _SyncedLyrics({
+    required this.trackId,
+    required this.lyrics,
+    required this.style,
+    super.key,
+  });
+
+  final String trackId;
   final TrackLyrics lyrics;
   final _LyricsStyle style;
 
@@ -223,8 +261,13 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> {
   Future<void>? _ownScrollRun;
   MotionDurations _motion = MotionDurations.full;
 
-  int _indexAt(PlayerState? s) =>
-      currentLineIndex(widget.lyrics.lines, s?.position ?? Duration.zero);
+  /// This song's timing nudge: positive shows each line sooner.
+  Duration _offset = Duration.zero;
+
+  int _indexAt(PlayerState? s) => currentLineIndex(
+    widget.lyrics.lines,
+    (s?.position ?? Duration.zero) + _offset,
+  );
 
   bool get _playing =>
       ref.read(playerViewStateProvider).value?.playing ?? false;
@@ -329,6 +372,13 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> {
   @override
   Widget build(BuildContext context) {
     _motion = Motion.of(context);
+    final offset =
+        ref.watch(lyricsOffsetProvider(widget.trackId)).value ?? Duration.zero;
+    if (offset != _offset) {
+      _offset = offset;
+      // The current line may have moved: follow it.
+      if (_following) _afterLayout(animate: true);
+    }
     final style = widget.style;
     final lines = widget.lyrics.lines;
     final current = ref.watch(
@@ -352,50 +402,55 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> {
         },
         child: NotificationListener<ScrollNotification>(
           onNotification: _onScroll,
-          child: SingleChildScrollView(
-            key: const Key('lyrics.synced'),
-            controller: _scroll,
-            padding: EdgeInsets.fromLTRB(
-              style.padding,
-              style.padding,
-              style.padding,
-              // Room for the last lines to reach the anchor.
-              constraints.maxHeight.isFinite
-                  ? constraints.maxHeight * (1 - _anchor)
-                  : style.padding,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < lines.length; i++)
-                  KeyedSubtree(
-                    key: _keys[i],
-                    child: MouseRegion(
-                      key: ValueKey('lyrics.line.$i'),
-                      cursor: SystemMouseCursors.click,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => player.seek(lines[i].time),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            vertical: style.lineGap / 2,
-                          ),
-                          child: AnimatedDefaultTextStyle(
-                            duration: fade,
-                            curve: Motion.standardCurve,
-                            style: style.line.copyWith(
-                              color: i == current
-                                  ? style.current
-                                  : style.dimmed,
+          child: _edgeFade(
+            SingleChildScrollView(
+              key: const Key('lyrics.synced'),
+              controller: _scroll,
+              padding: EdgeInsets.fromLTRB(
+                style.padding,
+                style.padding,
+                style.padding,
+                // Room for the last lines to reach the anchor.
+                constraints.maxHeight.isFinite
+                    ? constraints.maxHeight * (1 - _anchor)
+                    : style.padding,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < lines.length; i++)
+                    KeyedSubtree(
+                      key: _keys[i],
+                      child: MouseRegion(
+                        key: ValueKey('lyrics.line.$i'),
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            final at = lines[i].time - offset;
+                            player.seek(at.isNegative ? Duration.zero : at);
+                          },
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              vertical: style.lineGap / 2,
                             ),
-                            child: Text(lines[i].text),
+                            child: AnimatedDefaultTextStyle(
+                              duration: fade,
+                              curve: Motion.standardCurve,
+                              style: style.line.copyWith(
+                                color: i == current
+                                    ? style.current
+                                    : style.dimmed,
+                              ),
+                              child: Text(lines[i].text),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                _Credit(lyrics: widget.lyrics, style: style),
-              ],
+                  _Credit(lyrics: widget.lyrics, style: style),
+                ],
+              ),
             ),
           ),
         ),
@@ -411,15 +466,21 @@ class _PlainLyrics extends StatelessWidget {
   final _LyricsStyle style;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    key: const Key('lyrics.plain'),
-    padding: EdgeInsets.all(style.padding),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(lyrics.text, style: style.line.copyWith(color: style.current)),
-        _Credit(lyrics: lyrics, style: style),
-      ],
+  Widget build(BuildContext context) => _edgeFade(
+    SingleChildScrollView(
+      key: const Key('lyrics.plain'),
+      // Room at both ends, so the first and last lines clear the fade.
+      padding: EdgeInsets.symmetric(
+        horizontal: style.padding,
+        vertical: style.padding * 2,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(lyrics.text, style: style.line.copyWith(color: style.current)),
+          _Credit(lyrics: lyrics, style: style),
+        ],
+      ),
     ),
   );
 }

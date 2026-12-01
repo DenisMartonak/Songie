@@ -8,10 +8,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../data/database.dart' show Track;
 import '../../providers.dart';
+import '../../remote/remote_controller.dart' show kRemoteUnknownSource;
 import '../../theme/app_theme.dart';
 import '../../theme/contrast.dart';
 import '../motion/marquee.dart';
 import '../island/island_host.dart';
+import '../library/add_to_playlist_sheet.dart';
+import '../lyrics/lyrics_controls.dart';
 import '../lyrics/lyrics_strip.dart';
 import '../lyrics/lyrics_view.dart';
 import '../motion/motion.dart';
@@ -62,17 +65,18 @@ class NowPlayingRoute extends PageRoute<void> {
   /// The desktop panel (rather than the phone's full-screen page).
   bool get wide => _page.wide;
 
+  /// Both layouts fill the window (the desktop one since SON-11).
   @override
-  bool get opaque => !wide;
+  bool get opaque => true;
 
   @override
-  bool get barrierDismissible => wide;
+  bool get barrierDismissible => false;
 
   @override
-  Color? get barrierColor => wide ? Colors.black54 : null;
+  Color? get barrierColor => null;
 
   @override
-  String? get barrierLabel => wide ? 'Close' : null;
+  String? get barrierLabel => null;
 
   @override
   bool get maintainState => true;
@@ -219,16 +223,20 @@ class NowPlayingRoute extends PageRoute<void> {
 /// Playing artwork, so the cover flies between them.
 const String nowPlayingArtHeroTag = 'np-art';
 
-/// What is playing: big art, title, scrubber and transport controls, with the
-/// lyrics and the queue on the other tabs. Phone: full screen; desktop: a panel with a close
-/// button. On both, dragging the page down moves it, and letting go past a
+/// What is playing: big art, title, scrubber and transport controls. On a
+/// phone the lyrics and the queue are the other tabs; on desktop the page
+/// fills the window with the player on the left and the lyrics (or the
+/// queue) on the right, over the blurred cover. On both, dragging the page
+/// (on desktop: its player column) down moves it, and letting go past a
 /// quarter of its height (or flinging it) closes it; otherwise it springs
 /// back.
 class NowPlayingPage extends ConsumerStatefulWidget {
   const NowPlayingPage({super.key});
 
-  /// Largest side of the cover art.
+  /// Largest side of the cover art (on a phone; the desktop column's is
+  /// [maxWideArt]).
   static const double maxArt = 360;
+  static const double maxWideArt = 560;
 
   /// Fraction of the page's height, or fling speed (px/s), past which
   /// letting go of a downward drag closes the page.
@@ -422,11 +430,74 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage>
       });
     }
 
-    // On desktop only the header and the player tab start the drag: the
-    // lyrics and the queue keep the mouse for their own scrolling (and the
-    // queue's reordering).
-    Widget handle(Widget child) =>
-        wide ? _dragHandle(child, wide: true) : child;
+    if (wide) {
+      // The right column shows the lyrics, or the queue when it was chosen.
+      final side = _tab == NowPlayingTab.queue
+          ? NowPlayingTab.queue
+          : NowPlayingTab.lyrics;
+      final page = Stack(
+        children: [
+          const Positioned.fill(child: _Background()),
+          SafeArea(
+            child: Column(
+              children: [
+                NowPlayingTopBar(
+                  side: side,
+                  onSide: (tab) => setState(() => _tab = tab),
+                  onClose: _close,
+                ),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Only the player column starts the drag: the lyrics
+                      // and the queue keep the mouse for their own scrolling
+                      // (and the queue's reordering).
+                      Expanded(
+                        flex: 5,
+                        child: _dragHandle(
+                          Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 620),
+                              child: const _PlayerTab(wide: true),
+                            ),
+                          ),
+                          wide: true,
+                        ),
+                      ),
+                      Expanded(
+                        flex: 6,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 16),
+                          child: side == NowPlayingTab.queue
+                              ? const NowPlayingQueue()
+                              : const LyricsView(
+                                  key: Key('nowPlaying.lyrics'),
+                                  density: LyricsDensity.stage,
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      return AnimatedBuilder(
+        animation: _drag,
+        builder: (context, child) =>
+            Transform.translate(offset: Offset(0, _drag.value), child: child),
+        child: _page(
+          Material(
+            key: const Key('nowPlaying.panel'),
+            color: colors.background,
+            child: page,
+          ),
+        ),
+      );
+    }
 
     final body = Stack(
       children: [
@@ -434,71 +505,30 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage>
         SafeArea(
           child: Column(
             children: [
-              handle(
-                Column(
+              NowPlayingHeader(wide: false, onClose: _close),
+              NowPlayingTabs(selected: _tab, onChanged: _selectTab),
+              Expanded(
+                child: PageView(
+                  key: const Key('nowPlaying.pages'),
+                  controller: _pages,
+                  onPageChanged: _onPageChanged,
                   children: [
-                    NowPlayingHeader(wide: wide, onClose: _close),
-                    NowPlayingTabs(selected: _tab, onChanged: _selectTab),
+                    for (final tab in NowPlayingTab.values)
+                      _KeepAlive(
+                        child: switch (tab) {
+                          NowPlayingTab.player => const _PlayerTab(),
+                          NowPlayingTab.lyrics => const _LyricsTab(),
+                          NowPlayingTab.queue => const NowPlayingQueue(),
+                        },
+                      ),
                   ],
                 ),
-              ),
-              Expanded(
-                child: wide
-                    ? switch (_tab) {
-                        NowPlayingTab.player => handle(const _PlayerTab()),
-                        NowPlayingTab.lyrics => _LyricsTab(wide: wide),
-                        NowPlayingTab.queue => const NowPlayingQueue(),
-                      }
-                    : PageView(
-                        key: const Key('nowPlaying.pages'),
-                        controller: _pages,
-                        onPageChanged: _onPageChanged,
-                        children: [
-                          for (final tab in NowPlayingTab.values)
-                            _KeepAlive(
-                              child: switch (tab) {
-                                NowPlayingTab.player => const _PlayerTab(),
-                                NowPlayingTab.lyrics => _LyricsTab(wide: wide),
-                                NowPlayingTab.queue => const NowPlayingQueue(),
-                              },
-                            ),
-                        ],
-                      ),
               ),
             ],
           ),
         ),
       ],
     );
-
-    if (wide) {
-      final size = MediaQuery.sizeOf(context);
-      return Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 560,
-            maxHeight: math.min(780, size.height - 48),
-          ),
-          child: AnimatedBuilder(
-            animation: _drag,
-            builder: (context, child) => Transform.translate(
-              offset: Offset(0, _drag.value),
-              child: child,
-            ),
-            child: _page(
-              Material(
-                key: const Key('nowPlaying.panel'),
-                color: colors.background,
-                clipBehavior: Clip.antiAlias,
-                elevation: 12,
-                borderRadius: BorderRadius.circular(colors.radius + 8),
-                child: body,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
 
     return _dragHandle(
       _page(Scaffold(backgroundColor: colors.background, body: body)),
@@ -620,7 +650,10 @@ class _BlurredCover extends ConsumerWidget {
 /// grows from 0.92 on a track change, and sits at 0.88 while paused; the
 /// title and artist slide 16 px in the skip direction.
 class _PlayerTab extends ConsumerStatefulWidget {
-  const _PlayerTab();
+  const _PlayerTab({this.wide = false});
+
+  /// The desktop column: bigger art, and the volume under the controls.
+  final bool wide;
 
   @override
   ConsumerState<_PlayerTab> createState() => _PlayerTabState();
@@ -700,7 +733,9 @@ class _PlayerTabState extends ConsumerState<_PlayerTab> {
                 final side = math.max(
                   0.0,
                   math.min(
-                    NowPlayingPage.maxArt,
+                    widget.wide
+                        ? NowPlayingPage.maxWideArt
+                        : NowPlayingPage.maxArt,
                     math.min(box.maxWidth, box.maxHeight),
                   ),
                 );
@@ -805,6 +840,10 @@ class _PlayerTabState extends ConsumerState<_PlayerTab> {
                             RoomFaceDot(addedBy: addedBy, size: 28),
                             const SizedBox(width: 8),
                             FavoriteStar(song: MenuSong.track(track), size: 26),
+                            if (track.source != kRemoteUnknownSource) ...[
+                              const SizedBox(width: 4),
+                              _AddToPlaylistButton(trackId: track.id),
+                            ],
                           ],
                         ),
                       ),
@@ -818,6 +857,10 @@ class _PlayerTabState extends ConsumerState<_PlayerTab> {
                   child: const NowPlayingScrubber(),
                 ),
                 const NowPlayingControls(),
+                if (widget.wide) ...[
+                  const SizedBox(height: 12),
+                  const NowPlayingVolume(),
+                ],
               ],
             ),
           ),
@@ -827,20 +870,43 @@ class _PlayerTabState extends ConsumerState<_PlayerTab> {
   }
 }
 
-/// The playing song's lyrics. On a phone a slim strip above keeps the song
-/// and play/pause in reach; the desktop panel has the player bar for that,
-/// and uses the desktop's quieter text.
-class _LyricsTab extends StatelessWidget {
-  const _LyricsTab({required this.wide});
+/// The + beside the title: adds the playing song to playlists.
+class _AddToPlaylistButton extends ConsumerWidget {
+  const _AddToPlaylistButton({required this.trackId});
 
-  final bool wide;
+  final String trackId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+    return IconButton.filledTonal(
+      key: const Key('nowPlaying.addToPlaylist'),
+      tooltip: 'Add to playlist',
+      iconSize: 22,
+      style: IconButton.styleFrom(
+        backgroundColor: colors.text.withAlpha(31),
+        foregroundColor: colors.text,
+      ),
+      onPressed: () => showAddToPlaylistSheet(context, ref, trackId),
+      icon: const Icon(Icons.add_rounded),
+    );
+  }
+}
+
+/// The phone's Lyrics tab: a slim strip keeps the song and play/pause in
+/// reach, then the font and timing controls, then the lyrics.
+class _LyricsTab extends StatelessWidget {
+  const _LyricsTab();
 
   @override
   Widget build(BuildContext context) {
-    if (wide) return const LyricsView(density: LyricsDensity.compact);
     return const Column(
       children: [
         LyricsStrip(),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 8),
+          child: FittedBox(fit: BoxFit.scaleDown, child: LyricsControls()),
+        ),
         Expanded(child: LyricsView()),
       ],
     );

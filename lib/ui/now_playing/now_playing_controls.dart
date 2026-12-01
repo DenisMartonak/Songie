@@ -376,3 +376,71 @@ class _SkipTop extends CustomClipper<Rect> {
   @override
   bool shouldReclip(_SkipTop old) => old.inset != inset;
 }
+
+/// The desktop player column's volume: an icon (tap to mute or unmute) and a
+/// slider (key `nowPlaying.volume`).
+class NowPlayingVolume extends ConsumerStatefulWidget {
+  const NowPlayingVolume({super.key});
+
+  @override
+  ConsumerState<NowPlayingVolume> createState() => _NowPlayingVolumeState();
+}
+
+class _NowPlayingVolumeState extends ConsumerState<NowPlayingVolume> {
+  /// The volume before muting, restored by the next tap on the icon.
+  double _beforeMute = 1;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+    final volume = ref.watch(
+      playerViewStateProvider.select((s) => s.value?.volume ?? 1.0),
+    );
+    final player = ref.read(playerViewProvider);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 360),
+      child: Row(
+        children: [
+          IconButton(
+            key: const Key('nowPlaying.mute'),
+            tooltip: volume == 0 ? 'Unmute' : 'Mute',
+            color: colors.text,
+            iconSize: 22,
+            onPressed: () {
+              if (volume == 0) {
+                player.setVolume(_beforeMute == 0 ? 1 : _beforeMute);
+              } else {
+                _beforeMute = volume;
+                player.setVolume(0);
+              }
+            },
+            icon: Icon(
+              volume == 0
+                  ? Icons.volume_off_rounded
+                  : volume < 0.5
+                  ? Icons.volume_down_rounded
+                  : Icons.volume_up_rounded,
+            ),
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 4,
+                activeTrackColor: colors.text,
+                inactiveTrackColor: colors.text.withAlpha(51),
+                thumbColor: colors.text,
+                overlayShape: SliderComponentShape.noOverlay,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              ),
+              child: Slider(
+                key: const Key('nowPlaying.volume'),
+                value: volume.clamp(0.0, 1.0),
+                onChanged: player.setVolume,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:songies/core/connectivity.dart';
 import 'package:songies/data/database.dart';
+import 'package:songies/data/settings_repository.dart';
 import 'package:songies/lyrics/lyrics.dart';
 import 'package:songies/lyrics/lyrics_service.dart';
 import 'package:songies/player/player_service.dart';
@@ -13,6 +14,7 @@ import 'package:songies/providers.dart';
 import 'package:songies/theme/app_theme.dart';
 import 'package:songies/theme/contrast.dart';
 import 'package:songies/theme/theme_spec.dart';
+import 'package:songies/ui/lyrics/lyrics_controls.dart';
 import 'package:songies/ui/lyrics/lyrics_view.dart';
 import 'package:songies/ui/now_playing/now_playing_page.dart';
 
@@ -194,6 +196,7 @@ void main() {
     });
 
     for (final (density, size) in [
+      (LyricsDensity.stage, 40.0),
       (LyricsDensity.large, 34.0),
       (LyricsDensity.compact, 24.0),
     ]) {
@@ -523,6 +526,160 @@ void main() {
       expect(service.prefetched, ['t2'], reason: 'a tick is not a change');
       await push(tester, at(Duration.zero, index: 1));
       expect(service.prefetched, ['t2', 't3']);
+    });
+  });
+
+  group('font, timing and fade (SON-11)', () {
+    Future<void> store(WidgetTester tester, String key, String? value) =>
+        real(tester, () => SettingsRepository(h.db).setString(key, value));
+
+    TextStyle lineStyle(WidgetTester tester, int i) => tester
+        .widget<RichText>(
+          find.descendant(
+            of: find.byKey(ValueKey('lyrics.line.$i')),
+            matching: find.byType(RichText),
+          ),
+        )
+        .text
+        .style!;
+
+    uiTest('timed lyrics fade out towards the edges', (tester) async {
+      service.answers['t1'] = LyricsShown(syncedOf(invented(5)));
+      await pumpView(tester);
+      await push(tester, at(const Duration(seconds: 12)));
+      expect(
+        find.ancestor(
+          of: find.byKey(const Key('lyrics.synced')),
+          matching: find.byKey(const Key('lyrics.fade')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    uiTest('the picked font is used for the lines', (tester) async {
+      service.answers['t1'] = LyricsShown(syncedOf(invented(5)));
+      await store(tester, kLyricsFont, 'JetBrains Mono');
+      await pumpView(tester);
+      await push(tester, at(const Duration(seconds: 12)));
+      expect(lineStyle(tester, 0).fontFamily, 'JetBrains Mono');
+    });
+
+    uiTest("a song's +1 s nudge highlights a line a second sooner, and a "
+        'tap seeks to the nudged time', (tester) async {
+      service.answers['t1'] = LyricsShown(syncedOf(invented(5)));
+      await store(tester, '${kLyricsOffsetPrefix}t1', '1000');
+      await pumpView(tester, loadPlayer: true);
+      // Line 1 is at 10 s; with the nudge it shows from 9 s.
+      await push(tester, at(const Duration(seconds: 9, milliseconds: 200)));
+      expect(lineColor(tester, 1), colorsOf(tester).text);
+      await tester.tap(find.text('Paper lantern number 2'));
+      await flush(tester);
+      expect(h.backend.calls, contains('seek:14000'));
+    });
+
+    uiTest("another song's nudge changes nothing here", (tester) async {
+      service.answers['t1'] = LyricsShown(syncedOf(invented(5)));
+      await store(tester, '${kLyricsOffsetPrefix}t2', '3000');
+      await pumpView(tester);
+      await push(tester, at(const Duration(seconds: 8)));
+      expect(lineColor(tester, 0), colorsOf(tester).text);
+    });
+  });
+
+  group('LyricsControls', () {
+    Future<void> pumpControls(WidgetTester tester) async {
+      await real(tester, () async {
+        await h.addTrack('t1', title: 'Song one');
+        await h.player.playQueue(await h.db.select(h.db.tracks).get());
+      });
+      await tester.pumpWidget(
+        h.app(
+          initialLocation: '/',
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) =>
+                  const Scaffold(body: Center(child: LyricsControls())),
+            ),
+          ],
+        ),
+      );
+      await flush(tester);
+    }
+
+    String fontText(WidgetTester tester) => tester
+        .widget<RichText>(
+          find.descendant(
+            of: find.byKey(const Key('lyrics.font')),
+            matching: find.byType(RichText),
+          ),
+        )
+        .text
+        .toPlainText();
+
+    Future<String?> stored(WidgetTester tester, String key) =>
+        real(tester, () => SettingsRepository(h.db).watchString(key).first);
+
+    uiTest('the font picker cycles both ways and wraps', (tester) async {
+      await pumpControls(tester);
+      final fonts = lyricsFonts(
+        Theme.of(tester.element(find.byType(LyricsControls)))
+                .textTheme
+                .bodyLarge
+                ?.fontFamily ??
+            'Inter',
+      );
+      expect(fontText(tester), '${fonts[0]}  1/${fonts.length}');
+
+      await tester.tap(find.byKey(const Key('lyrics.font.next')));
+      await flush(tester);
+      expect(fontText(tester), '${fonts[1]}  2/${fonts.length}');
+      expect(await stored(tester, kLyricsFont), fonts[1]);
+
+      await tester.tap(find.byKey(const Key('lyrics.font.previous')));
+      await flush(tester);
+      await tester.tap(find.byKey(const Key('lyrics.font.previous')));
+      await flush(tester);
+      expect(
+        fontText(tester),
+        '${fonts.last}  ${fonts.length}/${fonts.length}',
+      );
+    });
+
+    uiTest('the nudge moves the playing song in 0.1 s steps; back at zero '
+        'nothing is kept', (tester) async {
+      await pumpControls(tester);
+      final text = find.byKey(const Key('lyrics.offset'));
+      expect(tester.widget<Text>(text).data, '0.0 s');
+
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.byKey(const Key('lyrics.offset.sooner')));
+        await flush(tester);
+      }
+      expect(tester.widget<Text>(text).data, '+0.3 s');
+      expect(await stored(tester, '${kLyricsOffsetPrefix}t1'), '300');
+
+      for (var i = 0; i < 5; i++) {
+        await tester.tap(find.byKey(const Key('lyrics.offset.later')));
+        await flush(tester);
+      }
+      expect(tester.widget<Text>(text).data, '\u22120.2 s');
+
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.byKey(const Key('lyrics.offset.sooner')));
+        await flush(tester);
+      }
+      expect(tester.widget<Text>(text).data, '0.0 s');
+      expect(await stored(tester, '${kLyricsOffsetPrefix}t1'), isNull);
+    });
+
+    test('offset text', () {
+      expect(lyricsOffsetText(Duration.zero), '0.0 s');
+      expect(lyricsOffsetText(const Duration(milliseconds: 1200)), '+1.2 s');
+      expect(
+        lyricsOffsetText(const Duration(milliseconds: -500)),
+        '\u22120.5 s',
+      );
     });
   });
 }

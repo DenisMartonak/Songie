@@ -13,6 +13,7 @@ import 'package:songies/ui/island/island_controller.dart';
 import 'package:songies/ui/island/island_host.dart';
 import 'package:songies/ui/motion/marquee.dart';
 import 'package:songies/ui/now_playing/now_playing_controls.dart';
+import 'package:songies/ui/now_playing/now_playing_page.dart';
 import 'package:songies/ui/shell/bottom_nav.dart';
 import 'package:songies/ui/shell/player_bar.dart';
 import 'package:songies/ui/widgets/favorite_star.dart';
@@ -63,7 +64,10 @@ void main() {
   }
 
   void showIsland(WidgetTester tester) {
-    Islands.of(tester.element(find.byType(Scaffold).first)).show('Hi');
+    // Any element under the host will do; the shell's may be offstage under
+    // a full-window Now Playing.
+    Islands.of(tester.element(find.byType(Scaffold, skipOffstage: false).first))
+        .show('Hi');
   }
 
   uiTest('desktop: the island sits just above the player bar', (tester) async {
@@ -117,7 +121,7 @@ void main() {
       await settle(tester);
       openNowPlaying(router);
       await settle(tester);
-      Islands.of(tester.element(find.byType(Scaffold).first)).show(
+      Islands.of(tester.element(find.byType(NowPlayingPage))).show(
         "Couldn't play Song one: the file could not be read from the "
         'folder it was added from',
         kind: IslandKind.failure,
