@@ -161,3 +161,7 @@ const kSongMatches = 'song_matches';
 /// Whether the library shows playlists and saved artists as cover cards
 /// instead of a list (SON-9). Device-local: a phone and a desktop can differ.
 const kLibraryCards = 'library_cards';
+
+/// A playlist page's sort (a `PlaylistSort` name), under
+/// `playlist_sort:<playlist id>`. Device-local.
+const kPlaylistSortPrefix = 'playlist_sort:';

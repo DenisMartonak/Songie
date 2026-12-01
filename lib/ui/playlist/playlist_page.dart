@@ -11,6 +11,7 @@ import '../../account/account_service.dart';
 import '../../library/favorites.dart';
 import '../../core/log.dart';
 import '../../core/result.dart';
+import '../../data/settings_repository.dart';
 import '../../library/library_repository.dart';
 import '../../providers.dart';
 import '../../remote/remote_protocol.dart';
@@ -39,7 +40,9 @@ import '../island/island_host.dart';
 import '../widgets/song_menu.dart';
 import '../widgets/favorite_star.dart';
 import '../widgets/playlist_art.dart';
+import '../widgets/search_clear_button.dart';
 import 'hero_backdrop.dart';
+import 'playlist_view.dart';
 import 'yt_playlist_actions.dart';
 
 const double _rowHeight = 64;
@@ -47,20 +50,14 @@ const double _rowHeight = 64;
 /// The track-number column, where the playing row shows its equalizer.
 const double _numberWidth = 28;
 
-/// "N songs · H h M min", e.g. "3 songs · 0 h 10 min".
-String playlistSummaryText(int count, int durationMs) {
-  final minutes = durationMs ~/ Duration.millisecondsPerMinute;
-  final songs = count == 1 ? '1 song' : '$count songs';
-  return '$songs · ${minutes ~/ 60} h ${minutes % 60} min';
-}
-
 /// "m:ss" for a track length.
 String trackDurationText(int durationMs) {
   final seconds = durationMs ~/ Duration.millisecondsPerSecond;
   return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
 }
 
-/// One playlist: hero, actions and the reorderable track list.
+/// One playlist: hero, actions (search, sort, Add to queue) and the track
+/// list on a raised panel, reorderable in the order added.
 class PlaylistPage extends ConsumerStatefulWidget {
   const PlaylistPage({required this.id, super.key});
 
@@ -79,6 +76,10 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
 
   /// Whether this page asked a followed playlist's owner copy already.
   bool _checkedFollow = false;
+
+  /// Search in playlist: the rows shown match it.
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
 
   LibraryRepository get _repo => ref.read(libraryRepositoryProvider);
 
@@ -115,6 +116,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
     final id = _id;
     final pending = _pendingImports;
     Future.microtask(() => pending.remove(id));
+    _search.dispose();
     super.dispose();
   }
 
@@ -168,6 +170,13 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
     final textScale = MediaQuery.textScalerOf(context).scale(100) / 100;
     final list = rows ?? const <PlaylistTrack>[];
     final totalMs = list.fold<int>(0, (sum, r) => sum + r.track.durationMs);
+    final sort =
+        ref.watch(playlistSortProvider(_id)).value ?? PlaylistSort.added;
+    // Play all and Shuffle take the sorted order; the list shows the matches.
+    final sorted = playlistView(list, sort, '');
+    final shown = playlistView(list, sort, _query);
+    // Dragging only makes sense in the order added, with every row shown.
+    final arranged = sort != PlaylistSort.added || _query.trim().isNotEmpty;
     final dominant = ref
         .watch(artPaletteProvider(summary.coverRef))
         .value
@@ -189,119 +198,164 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
     final ended = playlistRow?.followEnded ?? false;
     final owner = playlistRow?.followOwner ?? '';
 
-    return CustomScrollView(
-      slivers: [
-        SliverPersistentHeader(
-          pinned: true,
-          delegate: _HeroDelegate(
-            insets: insets,
-            coverRowHeight: _coverRowPadding + max(_coverSize, 104 * textScale),
-            summary: summary,
-            summaryText: rows == null
-                ? ''
-                : playlistSummaryText(rows.length, totalMs),
-            // Without a cover palette, the soft accent wash of the mockup.
-            heroColor: playlistHeroTop(
-              dominant ??
-                  Color.alphaBlend(
-                    colors.accent.withValues(alpha: 0.28),
-                    colors.background,
-                  ),
-              colors,
-            ),
-            canGoBack: Navigator.canPop(context),
-            canPlay: list.isNotEmpty,
-            onPlay: () => _play(list, shuffle: false),
-            onShuffle: () => _play(list, shuffle: true),
-            onMenu: (action) => _onMenu(action, summary),
-            listenTogether: listenTogether,
-            devices: playOnDevices(ref.watch(remoteDevicesProvider).value),
-            // In a room this device controls no other one.
-            playOn: !ref.watch(inRoomProvider),
-            onSendTo: _sendTo,
-            followed: followed,
-            canShare:
-                signedIn && !followed && summary.id != kFavoritesPlaylistId,
-          ),
-        ),
-        if (followed || ended)
-          _sideSafe(
-            SliverToBoxAdapter(
-              child: _SharingLine(
-                text: followed
-                    ? 'Following · by $owner'
-                    : '$owner stopped sharing this',
-                following: followed,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth >= _wideFrom;
+        return CustomScrollView(
+          slivers: [
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _HeroDelegate(
+                insets: insets,
+                wide: wide,
+                coverRowHeight:
+                    _coverRowPadding +
+                    max(_coverSize, _coverTextHeight * textScale),
+                summary: summary,
+                countText: rows == null ? '' : playlistCountText(rows.length),
+                lengthText: rows == null ? '' : playlistLengthText(totalMs),
+                // Without a cover palette, the soft accent wash of the mockup.
+                heroColor: playlistHeroTop(
+                  dominant ??
+                      Color.alphaBlend(
+                        colors.accent.withValues(alpha: 0.28),
+                        colors.background,
+                      ),
+                  colors,
+                ),
+                canGoBack: Navigator.canPop(context),
+                canPlay: list.isNotEmpty,
+                onPlay: () => _play(sorted, shuffle: false),
+                onShuffle: () => _play(sorted, shuffle: true),
+                canQueueAll: list.any(canQueue),
+                onQueueAll: () => _queueAll(sorted, canQueue),
+                search: _search,
+                onSearch: (q) => setState(() => _query = q),
+                sort: sort,
+                onSort: _setSort,
+                onMenu: (action) => _onMenu(action, summary),
+                listenTogether: listenTogether,
+                devices: playOnDevices(ref.watch(remoteDevicesProvider).value),
+                // In a room this device controls no other one.
+                playOn: !ref.watch(inRoomProvider),
+                onSendTo: _sendTo,
+                followed: followed,
+                canShare:
+                    signedIn && !followed && summary.id != kFavoritesPlaylistId,
               ),
             ),
-          ),
-        if (summary.source == 'yt' || list.any((r) => r.track.source == 'yt'))
-          _sideSafe(
-            SliverToBoxAdapter(
-              child: _YtActions(
-                playlistId: summary.id,
-                imported: summary.source == 'yt',
-              ),
-            ),
-          ),
-        if (failed)
-          _sideSafe(const SliverToBoxAdapter(child: _LoadFailed()))
-        else if (skeleton)
-          _sideSafe(const SliverToBoxAdapter(child: _SkeletonRows()))
-        else if (list.isEmpty)
-          _sideSafe(
-            SliverToBoxAdapter(
-              child: _EmptyPlaylist(onAdd: followed ? null : _addSongs),
-            ),
-          )
-        else
-          _sideSafe(
-            SliverReorderableList(
-              itemCount: list.length,
-              onReorderItem: (from, to) => _reorder(list, from, to),
-              proxyDecorator: _liftWhileDragged,
-              itemBuilder: (context, i) {
-                final row = list[i];
-                return Dismissible(
-                  key: ValueKey(row.entryId),
-                  // A followed playlist's rows only queue (no removing).
-                  direction: followed
-                      ? (canQueue(row)
-                            ? DismissDirection.startToEnd
-                            : DismissDirection.none)
-                      : canQueue(row)
-                      ? DismissDirection.horizontal
-                      : DismissDirection.endToStart,
-                  // Swiping right queues the song and springs back; swiping
-                  // left removes it.
-                  background: const _SwipeBackground.queue(),
-                  secondaryBackground: const _SwipeBackground.remove(),
-                  confirmDismiss: (direction) async {
-                    if (direction == DismissDirection.endToStart) return true;
-                    _queue(row);
-                    return false;
-                  },
-                  onDismissed: (_) => _remove(list, i),
-                  child: _TrackRow(
-                    key: ValueKey('row.${row.entryId}'),
-                    playlistId: _id,
-                    row: row,
-                    index: i,
-                    current: row.track.id == current,
-                    playing: playing,
-                    onTap: () => _playFrom(list, i),
-                    onLocate: () => _locate(row),
-                    onRemove: followed ? null : () => _removeEntry(row.entryId),
-                    reorderable: !followed,
+            if (followed || ended)
+              _sideSafe(
+                SliverToBoxAdapter(
+                  child: _SharingLine(
+                    text: followed
+                        ? 'Following · by $owner'
+                        : '$owner stopped sharing this',
+                    following: followed,
                   ),
-                );
-              },
-            ),
-          ),
-        SliverToBoxAdapter(child: SizedBox(height: insets.bottom + 16)),
-      ],
+                ),
+              ),
+            if (summary.source == 'yt' ||
+                list.any((r) => r.track.source == 'yt'))
+              _sideSafe(
+                SliverToBoxAdapter(
+                  child: _YtActions(
+                    playlistId: summary.id,
+                    imported: summary.source == 'yt',
+                  ),
+                ),
+              ),
+            if (failed)
+              _sideSafe(const SliverToBoxAdapter(child: _LoadFailed()))
+            else if (skeleton)
+              _sideSafe(const SliverToBoxAdapter(child: _SkeletonRows()))
+            else if (list.isEmpty)
+              _sideSafe(
+                SliverToBoxAdapter(
+                  child: _EmptyPlaylist(onAdd: followed ? null : _addSongs),
+                ),
+              )
+            else if (shown.isEmpty)
+              _sideSafe(SliverToBoxAdapter(child: _NoMatches(query: _query)))
+            else
+              _sideSafe(
+                _panel(
+                  colors,
+                  wide: wide,
+                  sliver: SliverReorderableList(
+                    itemCount: shown.length,
+                    onReorderItem: (from, to) => _reorder(list, from, to),
+                    proxyDecorator: _liftWhileDragged,
+                    itemBuilder: (context, i) {
+                      final row = shown[i];
+                      return Dismissible(
+                        key: ValueKey(row.entryId),
+                        // A followed playlist's rows only queue (no removing).
+                        direction: followed
+                            ? (canQueue(row)
+                                  ? DismissDirection.startToEnd
+                                  : DismissDirection.none)
+                            : canQueue(row)
+                            ? DismissDirection.horizontal
+                            : DismissDirection.endToStart,
+                        // Swiping right queues the song and springs back;
+                        // swiping left removes it.
+                        background: const _SwipeBackground.queue(),
+                        secondaryBackground: const _SwipeBackground.remove(),
+                        confirmDismiss: (direction) async {
+                          if (direction == DismissDirection.endToStart) {
+                            return true;
+                          }
+                          _queue(row);
+                          return false;
+                        },
+                        // By entry: the shown rows may be sorted or filtered.
+                        onDismissed: (_) => _removeEntry(row.entryId),
+                        child: _TrackRow(
+                          key: ValueKey('row.${row.entryId}'),
+                          playlistId: _id,
+                          row: row,
+                          index: i,
+                          current: row.track.id == current,
+                          playing: playing,
+                          onTap: () => _playFrom(shown, i),
+                          onLocate: () => _locate(row),
+                          onRemove: followed
+                              ? null
+                              : () => _removeEntry(row.entryId),
+                          reorderable: !followed && !arranged,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            SliverToBoxAdapter(child: SizedBox(height: insets.bottom + 16)),
+          ],
+        );
+      },
     );
   }
+
+  /// The raised panel the track list sits on.
+  static Widget _panel(
+    SongiesColors colors, {
+    required bool wide,
+    required Widget sliver,
+  }) => SliverPadding(
+    padding: EdgeInsets.symmetric(horizontal: wide ? 16 : 8),
+    sliver: DecoratedSliver(
+      key: const Key('playlist.panel'),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(colors.radius + 6),
+      ),
+      sliver: SliverPadding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        sliver: sliver,
+      ),
+    ),
+  );
 
   /// Keeps [sliver] clear of landscape side insets (cutouts).
   static Widget _sideSafe(Widget sliver) =>
@@ -380,6 +434,34 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
   }
 
   static const Duration _queuedIsland = Duration(seconds: 2);
+
+  /// Add to queue for the whole playlist, in the order shown by its sort; a
+  /// room guest's local files stay out.
+  void _queueAll(
+    List<PlaylistTrack> rows,
+    bool Function(PlaylistTrack) canQueue,
+  ) {
+    final tracks = [
+      for (final r in rows)
+        if (canQueue(r)) r.track,
+    ];
+    if (tracks.isEmpty) return;
+    ref.read(playerViewProvider).addNext(tracks);
+    Islands.of(context).show(
+      tracks.length == 1
+          ? 'Added 1 song to queue'
+          : 'Added ${tracks.length} songs to queue',
+      kind: IslandKind.success,
+      duration: _queuedIsland,
+    );
+  }
+
+  void _setSort(PlaylistSort sort) => ref
+      .read(settingsRepositoryProvider)
+      .setString(
+        '$kPlaylistSortPrefix$_id',
+        sort == PlaylistSort.added ? null : sort.name,
+      );
 
   Future<void> _remove(List<PlaylistTrack> rows, int index) async {
     final removed = rows[index];
@@ -691,17 +773,25 @@ const double _barHeight = 56;
 const double _coverSize = 112;
 const double _coverRowPadding = 32;
 
-/// The cover, title and summary below the bar, at the default text size.
-const double _coverRowHeight = _coverRowPadding + _coverSize;
+/// The name (up to two lines), source line and chips beside the cover, at
+/// the default text size; taller than the cover.
+const double _coverTextHeight = 118;
 
-/// Shuffle and the menu, beside the Play button.
+/// The cover, title and chips below the bar, at the default text size.
+const double _coverRowHeight = _coverRowPadding + _coverTextHeight;
+
+/// Play all, Shuffle and (in a wide page) the toolbar.
 const double _actionsHeight = 56;
 
-/// The floating Play button.
-const double _playSize = 48;
+/// A narrow page's Search in playlist row, under the actions.
+const double _searchRowHeight = 48;
 
-/// How far the playlist scrolls before its hero has collapsed into the bar,
-/// at the default text size (larger text makes the hero taller).
+/// From this page width the toolbar shares the actions row.
+const double _wideFrom = 640;
+
+/// How far a wide playlist page scrolls before its hero has collapsed into
+/// the bar, at the default text size (larger text makes the hero taller, and
+/// a narrow page adds its search row).
 const double playlistHeroCollapseRange = _coverRowHeight + _actionsHeight;
 
 /// The top colour of the playlist hero for a cover's [dominant] colour: the
@@ -724,21 +814,29 @@ Color playlistHeroTop(Color dominant, SongiesColors colors) {
 /// own title and cover have faded away).
 const double _barTitleFrom = 0.6;
 
-/// The collapsing hero: a gradient from the cover's dominant colour, the
-/// cover and title (shrinking and fading as the list scrolls), and a pinned
-/// top bar that takes the title past 60 % collapse. The Play button rides
-/// with the hero, then pins to the bar.
+/// The collapsing hero: a gradient from the cover's dominant colour; the
+/// cover, name, source and chips (shrinking and fading as the list scrolls);
+/// Play all, Shuffle and the toolbar; and a pinned top bar that takes the
+/// title and a Play button past 60 % collapse.
 class _HeroDelegate extends SliverPersistentHeaderDelegate {
   _HeroDelegate({
     required this.insets,
+    required this.wide,
     required this.coverRowHeight,
     required this.summary,
-    required this.summaryText,
+    required this.countText,
+    required this.lengthText,
     required this.heroColor,
     required this.canGoBack,
     required this.canPlay,
     required this.onPlay,
     required this.onShuffle,
+    required this.canQueueAll,
+    required this.onQueueAll,
+    required this.search,
+    required this.onSearch,
+    required this.sort,
+    required this.onSort,
     required this.onMenu,
     required this.listenTogether,
     required this.devices,
@@ -758,15 +856,25 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
   /// content keeps clear of the sides.
   final EdgeInsets insets;
 
+  /// The toolbar shares the actions row; else search gets a row of its own.
+  final bool wide;
+
   /// The cover row's height (taller with larger text).
   final double coverRowHeight;
   final PlaylistSummary summary;
-  final String summaryText;
+  final String countText;
+  final String lengthText;
   final Color heroColor;
   final bool canGoBack;
   final bool canPlay;
   final VoidCallback onPlay;
   final VoidCallback onShuffle;
+  final bool canQueueAll;
+  final VoidCallback onQueueAll;
+  final TextEditingController search;
+  final ValueChanged<String> onSearch;
+  final PlaylistSort sort;
+  final ValueChanged<PlaylistSort> onSort;
   final ValueChanged<_MenuAction> onMenu;
 
   /// The menu offers Listen together.
@@ -781,7 +889,8 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
 
   double get topInset => insets.top;
 
-  double get collapseRange => coverRowHeight + _actionsHeight;
+  double get collapseRange =>
+      coverRowHeight + _actionsHeight + (wide ? 0 : _searchRowHeight);
 
   @override
   double get minExtent => topInset + _barHeight;
@@ -799,12 +908,9 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
     final heroFade = (1 - t / _barTitleFrom).clamp(0.0, 1.0);
     final barFade = ((t - _barTitleFrom) / (1 - _barTitleFrom)).clamp(0.0, 1.0);
     final barBottom = topInset + _barHeight;
-    final playTop = max(
-      topInset + (_barHeight - _playSize) / 2,
-      barBottom +
-          coverRowHeight +
-          (_actionsHeight - _playSize) / 2 -
-          shrinkOffset,
+    final searchField = _PlaylistSearchField(
+      controller: search,
+      onChanged: onSearch,
     );
     return Stack(
       fit: StackFit.expand,
@@ -844,7 +950,8 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
                               opacity: heroFade,
                               child: _HeroCover(
                                 summary: summary,
-                                summaryText: summaryText,
+                                countText: countText,
+                                lengthText: lengthText,
                                 coverSize: _coverSize * (1 - 0.4 * t),
                               ),
                             ),
@@ -852,10 +959,17 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
                     SizedBox(
                       height: _actionsHeight,
                       child: _HeroActions(
+                        wide: wide,
+                        searchField: searchField,
                         canPlay: canPlay,
+                        onPlay: onPlay,
+                        onShuffle: onShuffle,
+                        canQueueAll: canQueueAll,
+                        onQueueAll: onQueueAll,
+                        sort: sort,
+                        onSort: onSort,
                         hasOwnCover: summary.hasOwnCover,
                         builtIn: summary.id == kFavoritesPlaylistId,
-                        onShuffle: onShuffle,
                         onMenu: onMenu,
                         listenTogether: listenTogether,
                         devices: devices,
@@ -865,6 +979,14 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
                         canShare: canShare,
                       ),
                     ),
+                    if (!wide)
+                      SizedBox(
+                        height: _searchRowHeight,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                          child: searchField,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -910,16 +1032,16 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
                           ),
                         ),
                 ),
-                // Room for the pinned Play button.
-                const SizedBox(width: 16 + _playSize + 8),
+                // Play all has scrolled away: a round Play takes its place.
+                if (barFade > 0)
+                  Opacity(
+                    opacity: barFade,
+                    child: _BarPlayButton(enabled: canPlay, onPlay: onPlay),
+                  ),
+                const SizedBox(width: 12),
               ],
             ),
           ),
-        ),
-        Positioned(
-          top: playTop,
-          right: insets.right + 16,
-          child: _PlayButton(enabled: canPlay, onPlay: onPlay),
         ),
       ],
     );
@@ -929,22 +1051,20 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
 class _HeroCover extends StatelessWidget {
   const _HeroCover({
     required this.summary,
-    required this.summaryText,
+    required this.countText,
+    required this.lengthText,
     required this.coverSize,
   });
 
   final PlaylistSummary summary;
-  final String summaryText;
+  final String countText;
+  final String lengthText;
   final double coverSize;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<SongiesColors>()!;
-    final kindStyle = TextStyle(
-      color: colors.mutedText,
-      fontSize: 11,
-      fontWeight: FontWeight.w600,
-    );
+    final kindStyle = TextStyle(color: colors.mutedText, fontSize: 14);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       child: Row(
@@ -981,11 +1101,6 @@ class _HeroCover extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.end,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (summary.source == 'yt')
-                  YtHeroSubtitle(playlistId: summary.id, style: kindStyle)
-                else
-                  Text('Local playlist', style: kindStyle),
-                const SizedBox(height: 4),
                 Flexible(
                   child: Text(
                     summary.name,
@@ -999,13 +1114,33 @@ class _HeroCover extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  summaryText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.mutedText, fontSize: 12),
-                ),
+                const SizedBox(height: 4),
+                if (summary.source == 'yt')
+                  YtHeroSubtitle(playlistId: summary.id, style: kindStyle)
+                else
+                  Text('Local playlist', style: kindStyle),
+                if (countText.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: _InfoChip(
+                          key: const Key('playlist.count'),
+                          icon: Icons.music_note_rounded,
+                          text: countText,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: _InfoChip(
+                          key: const Key('playlist.length'),
+                          icon: Icons.schedule_rounded,
+                          text: lengthText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -1015,13 +1150,62 @@ class _HeroCover extends StatelessWidget {
   }
 }
 
-/// Shuffle and the ⋯ menu; the Play button floats at the row's end.
+/// A small rounded label under the playlist name: the song count or length.
+class _InfoChip extends StatelessWidget {
+  const _InfoChip({required this.icon, required this.text, super.key});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.text.withAlpha(28),
+        borderRadius: BorderRadius.circular(colors.radius + 2),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: colors.text),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.text,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Play all and Shuffle; then Add to queue, the sort and the ⋯ menu, with
+/// Search in playlist among them when the page is [wide].
 class _HeroActions extends StatelessWidget {
   const _HeroActions({
+    required this.wide,
+    required this.searchField,
     required this.canPlay,
+    required this.onPlay,
+    required this.onShuffle,
+    required this.canQueueAll,
+    required this.onQueueAll,
+    required this.sort,
+    required this.onSort,
     required this.hasOwnCover,
     required this.builtIn,
-    required this.onShuffle,
     required this.onMenu,
     required this.listenTogether,
     required this.devices,
@@ -1031,7 +1215,15 @@ class _HeroActions extends StatelessWidget {
     required this.canShare,
   });
 
+  final bool wide;
+  final Widget searchField;
   final bool canPlay;
+  final VoidCallback onPlay;
+  final VoidCallback onShuffle;
+  final bool canQueueAll;
+  final VoidCallback onQueueAll;
+  final PlaylistSort sort;
+  final ValueChanged<PlaylistSort> onSort;
 
   /// Followed (read-only): Make a copy and Stop following, no editing.
   final bool followed;
@@ -1042,7 +1234,6 @@ class _HeroActions extends StatelessWidget {
 
   /// Offers Remove cover (back to the first song's artwork).
   final bool hasOwnCover;
-  final VoidCallback onShuffle;
   final ValueChanged<_MenuAction> onMenu;
 
   /// Offers Listen together (signed in, not in a room).
@@ -1053,103 +1244,238 @@ class _HeroActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 16),
-      child: Row(
-        children: [
-          OutlinedButton.icon(
-            style: const ButtonStyle(
-              padding: WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: 16),
-              ),
-            ),
-            onPressed: canPlay ? onShuffle : null,
-            icon: const Icon(Icons.shuffle_rounded),
-            label: const Text('Shuffle'),
+    final queue = wide
+        ? OutlinedButton.icon(
+            key: const Key('playlist.queueAll'),
+            onPressed: canQueueAll ? onQueueAll : null,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Add to queue'),
+          )
+        : IconButton(
+            key: const Key('playlist.queueAll'),
+            tooltip: 'Add to queue',
+            onPressed: canQueueAll ? onQueueAll : null,
+            icon: const Icon(Icons.queue_music_rounded),
+          );
+    final padding = EdgeInsets.only(left: 16, right: wide ? 12 : 4);
+    return LayoutBuilder(
+      builder: (context, box) {
+        // What the other buttons leave: Shuffle, Add to queue (an icon on a
+        // narrow page; a labelled button and the search share what's left
+        // on a wide one), Sort and ⋯, at most 48 px each.
+        final others = 8 + 48 + (wide ? 160 + 4 : 48) + 48 + 48;
+        final playRoom = max(48.0, box.maxWidth - padding.horizontal - others);
+        return Padding(padding: padding, child: _row(queue, playRoom));
+      },
+    );
+  }
+
+  Widget _row(Widget queue, double playRoom) => Row(
+    children: [
+      // Shrinks (its label ellipsized) before the row would overflow.
+      ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: playRoom),
+        child: FilledButton.icon(
+          key: const Key('playlist.play'),
+          onPressed: canPlay ? onPlay : null,
+          icon: const Icon(Icons.play_arrow_rounded),
+          label: const Text(
+            'Play all',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
-          const Spacer(),
-          PopupMenuButton<_MenuAction>(
-            tooltip: 'More',
-            icon: const Icon(Icons.more_horiz),
-            onSelected: onMenu,
-            itemBuilder: (_) => [
-              if (!builtIn && !followed)
-                const PopupMenuItem(
-                  value: _MenuAction.rename,
-                  child: Text('Rename'),
-                ),
-              if (!followed)
-                const PopupMenuItem(
-                  key: Key('playlist.changeCover'),
-                  value: _MenuAction.changeCover,
-                  child: Text('Change cover'),
-                ),
-              if (hasOwnCover && !followed)
-                const PopupMenuItem(
-                  key: Key('playlist.removeCover'),
-                  value: _MenuAction.removeCover,
-                  child: Text('Remove cover'),
-                ),
-              if (!followed)
-                const PopupMenuItem(
-                  value: _MenuAction.addSongs,
-                  child: Text('Add songs'),
-                ),
-              if (canShare)
-                const PopupMenuItem(
-                  key: Key('playlist.share'),
-                  value: _MenuAction.share,
-                  child: Text('Share'),
-                ),
-              if (followed) ...[
-                const PopupMenuItem(
-                  key: Key('playlist.makeCopy'),
-                  value: _MenuAction.makeCopy,
-                  child: Text('Make a copy'),
-                ),
-                const PopupMenuItem(
-                  key: Key('playlist.stopFollowing'),
-                  value: _MenuAction.stopFollowing,
-                  child: Text('Stop following'),
-                ),
-              ],
-              if (listenTogether)
-                const PopupMenuItem(
-                  key: Key('playlist.listenTogether'),
-                  value: _MenuAction.listenTogether,
-                  child: Text('Listen together'),
-                ),
-              for (final d in devices) ...[
-                if (playOn)
-                  PopupMenuItem(
-                    key: Key('playlist.playOn.${d.deviceId}'),
-                    onTap: () => onSendTo(d, play: true),
-                    child: Text('Play on ${d.name}'),
+        ),
+      ),
+      const SizedBox(width: 8),
+      IconButton.filledTonal(
+        key: const Key('playlist.shuffle'),
+        tooltip: 'Shuffle',
+        onPressed: canPlay ? onShuffle : null,
+        icon: const Icon(Icons.shuffle_rounded),
+      ),
+      // Search takes what room there is, up to 240 px.
+      Expanded(
+        child: wide
+            ? Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12, right: 8),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 240),
+                    child: SizedBox(height: 40, child: searchField),
                   ),
-                PopupMenuItem(
-                  key: Key('playlist.addToQueueOn.${d.deviceId}'),
-                  onTap: () => onSendTo(d, play: false),
-                  child: Text('Add to queue on ${d.name}'),
                 ),
-              ],
-              if (!builtIn && !followed)
-                const PopupMenuItem(
-                  value: _MenuAction.delete,
-                  child: Text('Delete'),
-                ),
-            ],
+              )
+            : const SizedBox.shrink(),
+      ),
+      queue,
+      if (wide) const SizedBox(width: 4),
+      _SortButton(sort: sort, onSort: onSort),
+      _menu(),
+    ],
+  );
+
+  Widget _menu() => PopupMenuButton<_MenuAction>(
+    tooltip: 'More',
+    icon: const Icon(Icons.more_horiz),
+    onSelected: onMenu,
+    itemBuilder: (_) => [
+      if (!builtIn && !followed)
+        const PopupMenuItem(value: _MenuAction.rename, child: Text('Rename')),
+      if (!followed)
+        const PopupMenuItem(
+          key: Key('playlist.changeCover'),
+          value: _MenuAction.changeCover,
+          child: Text('Change cover'),
+        ),
+      if (hasOwnCover && !followed)
+        const PopupMenuItem(
+          key: Key('playlist.removeCover'),
+          value: _MenuAction.removeCover,
+          child: Text('Remove cover'),
+        ),
+      if (!followed)
+        const PopupMenuItem(
+          value: _MenuAction.addSongs,
+          child: Text('Add songs'),
+        ),
+      if (canShare)
+        const PopupMenuItem(
+          key: Key('playlist.share'),
+          value: _MenuAction.share,
+          child: Text('Share'),
+        ),
+      if (followed) ...[
+        const PopupMenuItem(
+          key: Key('playlist.makeCopy'),
+          value: _MenuAction.makeCopy,
+          child: Text('Make a copy'),
+        ),
+        const PopupMenuItem(
+          key: Key('playlist.stopFollowing'),
+          value: _MenuAction.stopFollowing,
+          child: Text('Stop following'),
+        ),
+      ],
+      if (listenTogether)
+        const PopupMenuItem(
+          key: Key('playlist.listenTogether'),
+          value: _MenuAction.listenTogether,
+          child: Text('Listen together'),
+        ),
+      for (final d in devices) ...[
+        if (playOn)
+          PopupMenuItem(
+            key: Key('playlist.playOn.${d.deviceId}'),
+            onTap: () => onSendTo(d, play: true),
+            child: Text('Play on ${d.name}'),
           ),
-          // The floating Play button sits here.
-          const SizedBox(width: 16 + _playSize + 8),
-        ],
+        PopupMenuItem(
+          key: Key('playlist.addToQueueOn.${d.deviceId}'),
+          onTap: () => onSendTo(d, play: false),
+          child: Text('Add to queue on ${d.name}'),
+        ),
+      ],
+      if (!builtIn && !followed)
+        const PopupMenuItem(value: _MenuAction.delete, child: Text('Delete')),
+    ],
+  );
+}
+
+/// Sort: Default (order added), Title, Duration. Tinted while not Default.
+class _SortButton extends StatelessWidget {
+  const _SortButton({required this.sort, required this.onSort});
+
+  final PlaylistSort sort;
+  final ValueChanged<PlaylistSort> onSort;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+    return PopupMenuButton<PlaylistSort>(
+      key: const Key('playlist.sort'),
+      tooltip: 'Sort',
+      icon: Icon(
+        Icons.sort_rounded,
+        color: sort == PlaylistSort.added ? null : colors.accent,
+      ),
+      initialValue: sort,
+      onSelected: onSort,
+      itemBuilder: (_) => [
+        for (final s in PlaylistSort.values)
+          CheckedPopupMenuItem(
+            key: Key('playlist.sort.${s.name}'),
+            value: s,
+            checked: s == sort,
+            child: Text(s.label),
+          ),
+      ],
+    );
+  }
+}
+
+/// Search in playlist (key `playlist.search`), with an X while it has text.
+class _PlaylistSearchField extends StatelessWidget {
+  const _PlaylistSearchField({
+    required this.controller,
+    required this.onChanged,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) => TextField(
+        key: const Key('playlist.search'),
+        controller: controller,
+        onChanged: onChanged,
+        textInputAction: TextInputAction.search,
+        style: TextStyle(color: colors.text, fontSize: 14),
+        cursorColor: colors.accent,
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: colors.text.withAlpha(24),
+          hintText: 'Search in playlist',
+          hintStyle: TextStyle(color: colors.mutedText, fontSize: 14),
+          prefixIcon: Icon(Icons.search, size: 20, color: colors.mutedText),
+          prefixIconConstraints: const BoxConstraints(minWidth: 40),
+          suffixIcon: SearchClearButton.orNull(
+            value.text,
+            key: const Key('playlist.search.clear'),
+            onClear: () {
+              controller.clear();
+              onChanged('');
+            },
+            color: colors.mutedText,
+            size: 18,
+          ),
+          suffixIconConstraints: const BoxConstraints(
+            minWidth: 40,
+            minHeight: 40,
+          ),
+          contentPadding: const EdgeInsets.symmetric(vertical: 10),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(20),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(20),
+            borderSide: BorderSide(color: colors.accent, width: 1),
+          ),
+        ),
       ),
     );
   }
 }
 
-/// The floating accent circle that plays the playlist from the top.
-class _PlayButton extends StatelessWidget {
-  const _PlayButton({required this.enabled, required this.onPlay});
+/// The round Play in the collapsed bar.
+class _BarPlayButton extends StatelessWidget {
+  const _BarPlayButton({required this.enabled, required this.onPlay});
 
   final bool enabled;
   final VoidCallback onPlay;
@@ -1158,15 +1484,13 @@ class _PlayButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return IconButton.filled(
-      key: const Key('playlist.play'),
+      key: const Key('playlist.barPlay'),
       tooltip: 'Play',
-      iconSize: 30,
+      iconSize: 26,
       style: IconButton.styleFrom(
-        fixedSize: const Size.square(_playSize),
+        fixedSize: const Size.square(40),
         backgroundColor: scheme.primary,
         foregroundColor: scheme.onPrimary,
-        elevation: 4,
-        shadowColor: const Color(0x80000000),
       ),
       onPressed: enabled ? onPlay : null,
       icon: const Icon(Icons.play_arrow_rounded),
@@ -1301,7 +1625,8 @@ class _TrackRow extends ConsumerWidget {
     final unavailable = track.unavailable;
     final dim = missing || removed || unavailable ? 0.45 : 1.0;
     return Material(
-      color: colors.background,
+      // The raised panel's colour, also while the row is dragged or swiped.
+      color: colors.surface,
       child: Pressable(
         onTap: onTap,
         onLongPress: menu.onLongPress,
@@ -1539,6 +1864,29 @@ class _EmptyPlaylist extends StatelessWidget {
           const SizedBox(height: 16),
           FilledButton(onPressed: onAdd, child: const Text('Add songs')),
         ],
+      ),
+    );
+  }
+}
+
+/// Search in playlist found nothing.
+class _NoMatches extends StatelessWidget {
+  const _NoMatches({required this.query});
+
+  final String query;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+    return Padding(
+      key: const Key('playlist.noMatches'),
+      padding: const EdgeInsets.all(32),
+      child: Center(
+        child: Text(
+          "No songs match '${query.trim()}'",
+          textAlign: TextAlign.center,
+          style: TextStyle(color: colors.mutedText),
+        ),
       ),
     );
   }

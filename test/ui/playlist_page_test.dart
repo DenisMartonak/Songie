@@ -27,6 +27,7 @@ import 'package:songies/ui/motion/shimmer.dart';
 import 'package:songies/ui/library/pickers.dart';
 import 'package:songies/ui/library/add_songs_sheet.dart';
 import 'package:songies/ui/playlist/playlist_page.dart';
+import 'package:songies/ui/playlist/playlist_view.dart';
 import 'package:songies/ui/shell/right_pane_state.dart';
 import 'package:songies/ui/widgets/artwork.dart';
 import 'package:songies/library/favorites.dart';
@@ -111,7 +112,8 @@ void main() {
 
     expect(find.text('Road trip'), findsOneWidget);
     expect(find.text('Local playlist'), findsOneWidget);
-    expect(find.text('3 songs · 0 h 10 min'), findsOneWidget);
+    expect(find.text('3 songs'), findsOneWidget);
+    expect(find.text('10 min'), findsOneWidget);
     expect(shownTitles(tester), ['Song t1', 'Song t2', 'Song t3']);
     expect(find.text('3:20'), findsNWidgets(3));
   });
@@ -162,7 +164,7 @@ void main() {
     await settle(tester);
     expect(find.text('Song t2'), findsNothing);
     expect(await order(tester, id), ['t1', 't3']);
-    expect(find.text('2 songs · 0 h 6 min'), findsOneWidget);
+    expect(find.text('2 songs'), findsOneWidget);
 
     await tester.tap(find.text('Undo'));
     await settle(tester);
@@ -484,7 +486,7 @@ void main() {
     expect(h.player.state.index, 0);
     expect(h.player.state.sourcePlaylistId, id);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Shuffle'));
+    await tester.tap(find.byKey(const Key('playlist.shuffle')));
     await flush(tester);
     expect(h.player.state.shuffle, isTrue);
     expect(h.player.state.queue, hasLength(3));
@@ -769,12 +771,13 @@ void main() {
           .opacity;
     }
 
-    uiTest('scrolling 300 px pins the title and the Play button in the bar', (
+    uiTest('scrolling 300 px pins the title and a Play button in the bar', (
       tester,
     ) async {
       final id = await manySongs(tester);
       await pumpPage(tester, id);
       expect(barTitleOpacity(tester), 0);
+      expect(find.byKey(const Key('playlist.barPlay')), findsNothing);
       final bar = tester.getRect(find.byKey(const Key('playlist.topBar')));
       final playBefore = tester.getRect(find.byKey(const Key('playlist.play')));
       expect(playBefore.top, greaterThan(bar.bottom));
@@ -787,10 +790,10 @@ void main() {
         tester.widget<Text>(find.byKey(const Key('playlist.barTitle'))).data,
         'Road trip',
       );
-      final pinned = tester.getRect(find.byKey(const Key('playlist.play')));
+      final pinned = tester.getRect(find.byKey(const Key('playlist.barPlay')));
       expect(pinned.center.dy, inInclusiveRange(bar.top, bar.bottom));
-      // Still a working Play button.
-      await tester.tap(find.byKey(const Key('playlist.play')));
+      // A working Play button.
+      await tester.tap(find.byKey(const Key('playlist.barPlay')));
       await flush(tester);
       expect(h.player.state.sourcePlaylistId, id);
       expect(h.player.state.index, 0);
@@ -918,7 +921,7 @@ void main() {
         greaterThanOrEqualTo(4.5),
       );
       expect(
-        contrastRatio(colorOf('20 songs · 1 h 6 min'), top),
+        contrastRatio(colorOf('20 songs'), top),
         greaterThanOrEqualTo(4.5),
       );
       expect(contrastRatio(colors.text, top), greaterThanOrEqualTo(4.5));
@@ -962,7 +965,8 @@ void main() {
         media: (m) => m.copyWith(textScaler: const TextScaler.linear(1.3)),
       );
       expect(tester.takeException(), isNull);
-      expect(find.text('1 song · 0 h 0 min'), findsOneWidget);
+      expect(find.text('1 song'), findsOneWidget);
+      expect(find.text('0 min'), findsOneWidget);
     });
 
     uiTest('keeps clear of landscape side insets', (tester) async {
@@ -980,7 +984,7 @@ void main() {
       for (final f in [
         find.byKey(const Key('playlist.play')),
         find.byTooltip('More'),
-        find.widgetWithText(OutlinedButton, 'Shuffle'),
+        find.byKey(const Key('playlist.shuffle')),
         find.byKey(const Key('playlist.cover')),
         find.text('3:20').first,
         find.byIcon(Icons.drag_handle).first,
@@ -1014,7 +1018,7 @@ void main() {
       expect(tester.takeException(), isNull);
       for (final f in [
         find.byKey(const Key('playlist.play')),
-        find.widgetWithText(OutlinedButton, 'Shuffle'),
+        find.byKey(const Key('playlist.shuffle')),
         find.byTooltip('More').first,
         find.text('Sync with YouTube'),
         find.byType(DownloadToggle),
@@ -1162,6 +1166,181 @@ void main() {
     });
   });
 
+  group('search, sort and Add to queue (SON-7)', () {
+    /// Charlie (300 s), Alpha (100 s), Bravo (200 s), in that order.
+    Future<String> mixed(WidgetTester tester) => real(tester, () async {
+      await h.addTrack('c', title: 'Charlie', durationMs: 300000);
+      await h.addTrack(
+        'a',
+        title: 'Alpha',
+        artist: 'Beyoncé',
+        durationMs: 100000,
+      );
+      await h.addTrack('b', title: 'Bravo', durationMs: 200000);
+      return h.addPlaylist('Mix', ['c', 'a', 'b']);
+    });
+
+    List<String?> titles(WidgetTester tester) => [
+      for (final t in tester.widgetList<Text>(
+        find.descendant(
+          of: find.byKey(const Key('playlist.panel')),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Text &&
+                const {'Alpha', 'Bravo', 'Charlie'}.contains(w.data),
+          ),
+        ),
+      ))
+        t.data,
+    ];
+
+    final handles = find.byIcon(Icons.drag_handle);
+    final search = find.byKey(const Key('playlist.search'));
+
+    Future<void> sortBy(WidgetTester tester, PlaylistSort sort) async {
+      await tester.tap(find.byKey(const Key('playlist.sort')));
+      await settle(tester);
+      await tester.tap(find.byKey(Key('playlist.sort.${sort.name}')));
+      await settle(tester);
+    }
+
+    uiTest('the rows sit on a raised panel', (tester) async {
+      final id = await mixed(tester);
+      await pumpPage(tester, id);
+      expect(find.byKey(const Key('playlist.panel')), findsOneWidget);
+      expect(titles(tester), ['Charlie', 'Alpha', 'Bravo']);
+    });
+
+    uiTest('search shows the matching rows, without drag handles, and the X '
+        'brings every row back', (tester) async {
+      final id = await mixed(tester);
+      await pumpPage(tester, id);
+      expect(handles, findsNWidgets(3));
+
+      await tester.enterText(search, 'beyonce');
+      await settle(tester);
+      expect(titles(tester), ['Alpha']);
+      expect(handles, findsNothing);
+      // The chips still count the whole playlist.
+      expect(find.text('3 songs'), findsOneWidget);
+
+      await tester.enterText(search, 'zzz');
+      await settle(tester);
+      expect(find.text("No songs match 'zzz'"), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('playlist.search.clear')));
+      await settle(tester);
+      expect(titles(tester), ['Charlie', 'Alpha', 'Bravo']);
+      expect(handles, findsNWidgets(3));
+    });
+
+    uiTest('tapping a found row plays the found rows from it', (tester) async {
+      final id = await mixed(tester);
+      await pumpPage(tester, id);
+      await tester.enterText(search, 'o'); // Bravo, and Alpha by Beyoncé
+      await settle(tester);
+      expect(titles(tester), ['Alpha', 'Bravo']);
+      await tester.tap(find.text('Bravo'));
+      await flush(tester);
+      expect([for (final t in h.player.state.queue) t.id], ['a', 'b']);
+      expect(h.player.state.index, 1);
+      await real(tester, () => h.player.pause());
+    });
+
+    uiTest('sorting by Title or Duration reorders the rows, is kept for the '
+        'playlist, and Default brings the drag handles back', (tester) async {
+      final id = await mixed(tester);
+      await pumpPage(tester, id);
+
+      await sortBy(tester, PlaylistSort.title);
+      expect(titles(tester), ['Alpha', 'Bravo', 'Charlie']);
+      expect(handles, findsNothing);
+      final stored = await real(
+        tester,
+        () =>
+            SettingsRepository(h.db)
+                .watchString('$kPlaylistSortPrefix$id')
+                .first,
+      );
+      expect(stored, 'title');
+
+      await sortBy(tester, PlaylistSort.duration);
+      expect(titles(tester), ['Alpha', 'Bravo', 'Charlie']);
+
+      await sortBy(tester, PlaylistSort.added);
+      expect(titles(tester), ['Charlie', 'Alpha', 'Bravo']);
+      expect(handles, findsNWidgets(3));
+      // The playlist's own order never changed.
+      expect(await order(tester, id), ['c', 'a', 'b']);
+    });
+
+    uiTest('a kept sort shows when the page opens again', (tester) async {
+      final id = await mixed(tester);
+      await real(
+        tester,
+        () =>
+            SettingsRepository(h.db)
+                .setString('$kPlaylistSortPrefix$id', 'duration'),
+      );
+      await pumpPage(tester, id);
+      expect(titles(tester), ['Alpha', 'Bravo', 'Charlie']);
+    });
+
+    uiTest('Play all plays in the sorted order', (tester) async {
+      final id = await mixed(tester);
+      await pumpPage(tester, id);
+      await sortBy(tester, PlaylistSort.duration);
+      await tester.tap(find.byKey(const Key('playlist.play')));
+      await flush(tester);
+      expect([for (final t in h.player.state.queue) t.id], ['a', 'b', 'c']);
+      expect(h.player.state.index, 0);
+      await real(tester, () => h.player.pause());
+    });
+
+    uiTest('Add to queue queues the whole playlist in its sorted order', (
+      tester,
+    ) async {
+      final id = await mixed(tester);
+      await pumpPage(tester, id);
+      await sortBy(tester, PlaylistSort.title);
+      await tester.tap(find.byKey(const Key('playlist.queueAll')));
+      await flush(tester);
+      expect(find.text('Added 3 songs to queue'), findsOneWidget);
+      expect([for (final t in h.player.state.queue) t.id], ['a', 'b', 'c']);
+      // Queued, not started.
+      expect(h.player.state.playing, isFalse);
+    });
+
+    uiTest('swipe-removing a row while sorted removes that row', (
+      tester,
+    ) async {
+      final id = await mixed(tester);
+      await pumpPage(tester, id);
+      await sortBy(tester, PlaylistSort.title);
+      await tester.drag(find.text('Bravo'), const Offset(-700, 0));
+      await settle(tester);
+      expect(await order(tester, id), ['c', 'a']);
+      expect(titles(tester), ['Alpha', 'Charlie']);
+    });
+
+    uiTest('a wide page has search in the actions row; a phone gives it a '
+        'row of its own', (tester) async {
+      final id = await mixed(tester);
+      await pumpPage(tester, id);
+      final play = tester.getRect(find.byKey(const Key('playlist.play')));
+      expect(tester.getRect(search).center.dy, closeTo(play.center.dy, 2));
+      expect(find.text('Add to queue'), findsOneWidget);
+
+      await pumpPage(tester, id, size: const Size(400, 800));
+      expect(tester.takeException(), isNull);
+      final phonePlay = tester.getRect(find.byKey(const Key('playlist.play')));
+      expect(tester.getRect(search).top, greaterThan(phonePlay.bottom));
+      // Add to queue is an icon there.
+      expect(find.byTooltip('Add to queue'), findsOneWidget);
+      expect(find.text('Play all'), findsOneWidget);
+    });
+  });
+
   uiTest('a 300 character title stays on one line without overflow', (
     tester,
   ) async {
@@ -1220,11 +1399,15 @@ void main() {
     await tester.tap(find.text('Rename'));
     await settle(tester);
 
-    await tester.enterText(find.byType(TextField), '');
+    final nameField = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(nameField, '');
     await tester.pump();
     final save = find.widgetWithText(FilledButton, 'Save');
     expect(tester.widget<FilledButton>(save).onPressed, isNull);
-    await tester.enterText(find.byType(TextField), ' Holiday ');
+    await tester.enterText(nameField, ' Holiday ');
     await tester.pump();
     await tester.tap(save);
     await settle(tester);
@@ -1265,7 +1448,7 @@ void main() {
     });
     await pumpPage(tester, id);
 
-    expect(find.text('0 songs · 0 h 0 min'), findsOneWidget);
+    expect(find.text('0 songs'), findsOneWidget);
     expect(find.text('Add songs to get started'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Add songs'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Add songs'));
@@ -1318,7 +1501,13 @@ void main() {
       expect(find.text('Bravo'), findsOneWidget);
 
       await tester.tap(find.text('Bravo'));
-      await tester.enterText(find.byType(TextField), 'beyonce');
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AddSongsSheet),
+          matching: find.byType(TextField),
+        ),
+        'beyonce',
+      );
       await settle(tester);
       expect(find.text('Alpha'), findsOneWidget);
       expect(find.text('Bravo'), findsNothing);

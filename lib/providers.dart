@@ -74,6 +74,7 @@ import 'sync/cloud/sync_status.dart';
 import 'theme/theme_service.dart';
 import 'theme/theme_spec.dart';
 import 'ui/shell/window_controls.dart';
+import 'ui/playlist/playlist_view.dart';
 import 'ui/ytm/artist_lookup.dart';
 import 'update/release.dart';
 import 'update/update_checker.dart';
@@ -1247,6 +1248,16 @@ final wifiOnlyStreamingSettingProvider = StreamProvider.autoDispose<bool>(
       .watch(settingsRepositoryProvider)
       .watchBool(kWifiOnlyStreaming, fallback: false),
 );
+
+/// A playlist page's sort on this device (Default unless changed).
+final playlistSortProvider = StreamProvider.autoDispose
+    .family<PlaylistSort, String>(
+      (ref, playlistId) => ref
+          .watch(settingsRepositoryProvider)
+          .watchString('$kPlaylistSortPrefix$playlistId')
+          .map(PlaylistSort.fromStored)
+          .distinct(),
+    );
 
 /// Whether the library shows cards instead of a list (off unless turned on).
 final libraryCardsProvider = StreamProvider.autoDispose<bool>(
