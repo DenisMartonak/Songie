@@ -1248,6 +1248,13 @@ final wifiOnlyStreamingSettingProvider = StreamProvider.autoDispose<bool>(
       .watchBool(kWifiOnlyStreaming, fallback: false),
 );
 
+/// Whether the library shows cards instead of a list (off unless turned on).
+final libraryCardsProvider = StreamProvider.autoDispose<bool>(
+  (ref) => ref
+      .watch(settingsRepositoryProvider)
+      .watchBool(kLibraryCards, fallback: false),
+);
+
 /// Whether Linux runs the system yt-dlp (read by `main()` at startup).
 final useSystemYtDlpProvider = StreamProvider.autoDispose<bool>(
   (ref) => ref

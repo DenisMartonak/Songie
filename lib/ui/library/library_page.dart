@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/result.dart';
 import '../../library/library_repository.dart';
 import '../../data/database.dart';
+import '../../data/settings_repository.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
 import '../motion/motion.dart';
@@ -80,6 +81,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         ? ref.watch(downloadEnabledPlaylistsProvider).value ?? const <String>{}
         : null;
     final artists = ref.watch(savedArtistsProvider).value ?? const [];
+    final cards = ref.watch(libraryCardsProvider).value ?? false;
     final bottom = MediaQuery.paddingOf(context).bottom;
     final motion = Motion.of(context);
     final chipMotion = AnimationStyle(
@@ -107,6 +109,16 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
+                ),
+                IconButton(
+                  key: const Key('library.view'),
+                  tooltip: cards ? 'Show as list' : 'Show as cards',
+                  icon: Icon(
+                    cards ? Icons.view_list_rounded : Icons.grid_view_rounded,
+                  ),
+                  onPressed: () => ref
+                      .read(settingsRepositoryProvider)
+                      .setBool(kLibraryCards, !cards),
                 ),
                 PopupMenuButton<_AddAction>(
                   tooltip: 'Add',
@@ -169,19 +181,33 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 final shownArtists = [
                   if (_filter == _Filter.all || artistsOnly) ...artists,
                 ];
-                // Changing the filter cross-fades to the new list.
+                final count = shown.length + shownArtists.length;
+                // Changing the filter or the view cross-fades to the new one.
                 return AnimatedSwitcher(
                   duration: motion.standard,
                   switchInCurve: Motion.standardCurve,
                   switchOutCurve: Motion.standardCurve,
-                  child: ListView.builder(
-                    key: ValueKey(_filter),
-                    padding: EdgeInsets.only(bottom: bottom + 16),
-                    itemCount: shown.length + shownArtists.length,
-                    itemBuilder: (context, i) => i < shown.length
-                        ? _PlaylistTile(playlist: shown[i])
-                        : _ArtistTile(artist: shownArtists[i - shown.length]),
-                  ),
+                  child: cards
+                      ? _CardGrid(
+                          key: ValueKey(('cards', _filter)),
+                          count: count,
+                          bottom: bottom,
+                          itemBuilder: (i) => i < shown.length
+                              ? _PlaylistCard(playlist: shown[i])
+                              : _ArtistCard(
+                                  artist: shownArtists[i - shown.length],
+                                ),
+                        )
+                      : ListView.builder(
+                          key: ValueKey(('list', _filter)),
+                          padding: EdgeInsets.only(bottom: bottom + 16),
+                          itemCount: count,
+                          itemBuilder: (context, i) => i < shown.length
+                              ? _PlaylistTile(playlist: shown[i])
+                              : _ArtistTile(
+                                  artist: shownArtists[i - shown.length],
+                                ),
+                        ),
                 );
               },
             ),
@@ -200,10 +226,6 @@ class _PlaylistTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<SongiesColors>()!;
-    final source = playlist.source == 'yt' ? 'YouTube' : 'Local';
-    final songs = playlist.trackCount == 1
-        ? '1 song'
-        : '${playlist.trackCount} songs';
     return InkWell(
       key: Key('library.playlist.${playlist.id}'),
       onTap: () => context.push('/library/playlist/${playlist.id}'),
@@ -233,7 +255,7 @@ class _PlaylistTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '$source · $songs',
+                    _playlistSubtitle(playlist),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: colors.mutedText, fontSize: 12),
@@ -297,6 +319,186 @@ class _ArtistTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The card view (key `library.cards`): two or more columns, each card at
+/// most [_maxCardWidth] wide, its cover as wide as the card.
+class _CardGrid extends StatelessWidget {
+  const _CardGrid({
+    required this.count,
+    required this.bottom,
+    required this.itemBuilder,
+    super.key,
+  });
+
+  final int count;
+  final double bottom;
+  final Widget Function(int index) itemBuilder;
+
+  static const double _maxCardWidth = 190;
+  static const double _padding = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    // Room under the cover: the gap, a name line and a subtitle line.
+    final textHeight =
+        _CardText.gap + scaler.scale(14) * 1.35 + 2 + scaler.scale(12) * 1.35;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth - 2 * _padding;
+        final columns = (width / _maxCardWidth).ceil().clamp(2, 12);
+        final cell = width / columns;
+        return GridView.builder(
+          key: const Key('library.cards'),
+          padding: EdgeInsets.fromLTRB(_padding, 0, _padding, bottom + 16),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            // The card's padding on both sides of the cover, then the text.
+            mainAxisExtent: cell + textHeight + _CardTap.padding,
+          ),
+          itemCount: count,
+          itemBuilder: (context, i) => itemBuilder(i),
+        );
+      },
+    );
+  }
+}
+
+/// A card's tap area: rounded ink around the cover and its text.
+class _CardTap extends StatelessWidget {
+  const _CardTap({required this.onTap, required this.child, super.key});
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  static const double padding = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(colors.radius + 4),
+      child: Padding(padding: const EdgeInsets.all(padding / 2), child: child),
+    );
+  }
+}
+
+/// The name and subtitle under a card's cover.
+class _CardText extends StatelessWidget {
+  const _CardText({
+    required this.title,
+    required this.subtitle,
+    this.center = false,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool center;
+
+  static const double gap = 8;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+    final align = center ? TextAlign.center : TextAlign.start;
+    return Column(
+      crossAxisAlignment: center
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: gap),
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: align,
+          style: TextStyle(
+            color: colors.text,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            height: 1.35,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: align,
+          style: TextStyle(color: colors.mutedText, fontSize: 12, height: 1.35),
+        ),
+      ],
+    );
+  }
+}
+
+class _PlaylistCard extends StatelessWidget {
+  const _PlaylistCard({required this.playlist});
+
+  final PlaylistSummary playlist;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+    return _CardTap(
+      key: Key('library.playlist.${playlist.id}'),
+      onTap: () => context.push('/library/playlist/${playlist.id}'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, box) => PlaylistArt(
+              playlistId: playlist.id,
+              coverRef: playlist.coverRef,
+              size: box.maxWidth,
+              radius: colors.radius + 2,
+            ),
+          ),
+          _CardText(
+            title: playlist.name,
+            subtitle: _playlistSubtitle(playlist),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ArtistCard extends StatelessWidget {
+  const _ArtistCard({required this.artist});
+
+  final SavedArtist artist;
+
+  @override
+  Widget build(BuildContext context) => _CardTap(
+    key: Key('library.artist.${artist.browseId}'),
+    onTap: () => context.goYtmArtist(artist.browseId),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, box) => YtmArtwork(
+            artist.thumbnailUrl,
+            seed: artist.browseId,
+            size: box.maxWidth,
+            circle: true,
+          ),
+        ),
+        _CardText(title: artist.name, subtitle: 'Artist', center: true),
+      ],
+    ),
+  );
+}
+
+/// "Local · 3 songs": where a playlist comes from and its size.
+String _playlistSubtitle(PlaylistSummary playlist) {
+  final source = playlist.source == 'yt' ? 'YouTube' : 'Local';
+  final songs = playlist.trackCount == 1
+      ? '1 song'
+      : '${playlist.trackCount} songs';
+  return '$source · $songs';
 }
 
 class _EmptyLibrary extends StatelessWidget {

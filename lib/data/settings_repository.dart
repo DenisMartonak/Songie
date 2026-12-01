@@ -157,3 +157,7 @@ const kArtistPhotos = 'artist_photos';
 /// for songs without one), as one JSON map `key -> {v: videoId, c: cover}`.
 /// Device-local.
 const kSongMatches = 'song_matches';
+
+/// Whether the library shows playlists and saved artists as cover cards
+/// instead of a list (SON-9). Device-local: a phone and a desktop can differ.
+const kLibraryCards = 'library_cards';

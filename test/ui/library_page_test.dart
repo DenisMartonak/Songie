@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:songies/data/database.dart';
+import 'package:songies/data/settings_repository.dart';
 import 'package:songies/library/library_scanner.dart';
 import 'package:songies/ui/island/island_controller.dart';
 import 'package:songies/ui/island/island_host.dart';
@@ -301,6 +302,98 @@ void main() {
 
       expect(find.text('Daft Punk'), findsOneWidget);
       expect(find.text('No playlists yet'), findsNothing);
+    });
+  });
+
+  group('card view', () {
+    final grid = find.byKey(const Key('library.cards'));
+    final toggle = find.byKey(const Key('library.view'));
+
+    Future<bool> stored(WidgetTester tester) => real(
+      tester,
+      () =>
+          SettingsRepository(h.db)
+              .watchBool(kLibraryCards, fallback: false)
+              .first,
+    );
+
+    uiTest('the switch shows cards, remembers it, and a card opens', (
+      tester,
+    ) async {
+      final id = await real(tester, () => h.addPlaylist('Road trip', []));
+      await pumpLibrary(tester);
+      expect(grid, findsNothing);
+      expect(find.byTooltip('Show as cards'), findsOneWidget);
+
+      await tester.tap(toggle);
+      await settle(tester);
+      expect(grid, findsOneWidget);
+      expect(
+        find.descendant(of: grid, matching: find.text('Road trip')),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Show as list'), findsOneWidget);
+      expect(await stored(tester), isTrue);
+
+      await tester.tap(find.byKey(Key('library.playlist.$id')));
+      await settle(tester);
+      expect(find.text('Playlist page $id'), findsOneWidget);
+    });
+
+    uiTest('the switch back shows the list again', (tester) async {
+      await real(tester, () async {
+        await h.addPlaylist('Road trip', []);
+        await SettingsRepository(h.db).setBool(kLibraryCards, true);
+      });
+      await pumpLibrary(tester);
+      expect(grid, findsOneWidget);
+
+      await tester.tap(toggle);
+      await settle(tester);
+      expect(grid, findsNothing);
+      expect(find.text('Road trip'), findsOneWidget);
+      expect(await stored(tester), isFalse);
+    });
+
+    uiTest('saved artists show as cards after the playlists', (tester) async {
+      final id = await real(tester, () async {
+        final id = await h.addPlaylist('Mine', []);
+        await SavedArtistsRepository(
+          h.db,
+          h.stamp,
+        ).save(const YtmArtist(browseId: 'UCa', name: 'Daft Punk'));
+        await SettingsRepository(h.db).setBool(kLibraryCards, true);
+        return id;
+      });
+      await pumpLibrary(tester);
+      final artist = find.descendant(
+        of: grid,
+        matching: find.byKey(const Key('library.artist.UCa')),
+      );
+      expect(artist, findsOneWidget);
+      // Next in reading order: the same row, to the right.
+      final mine = tester.getRect(find.byKey(Key('library.playlist.$id')));
+      final card = tester.getRect(artist);
+      expect(card.top, mine.top);
+      expect(card.left, greaterThan(mine.left));
+      await tester.tap(artist);
+      await settle(tester);
+      expect(find.text('Artist page UCa'), findsOneWidget);
+    });
+
+    uiTest('cards fit a phone two or more to a row', (tester) async {
+      final ids = await real(tester, () async {
+        return [await h.addPlaylist('One', []), await h.addPlaylist('Two', [])];
+      });
+      await real(
+        tester,
+        () => SettingsRepository(h.db).setBool(kLibraryCards, true),
+      );
+      await pumpLibrary(tester, size: const Size(400, 800));
+      final a = tester.getRect(find.byKey(Key('library.playlist.${ids[0]}')));
+      final b = tester.getRect(find.byKey(Key('library.playlist.${ids[1]}')));
+      expect(a.top, b.top);
+      expect(tester.takeException(), isNull);
     });
   });
 
