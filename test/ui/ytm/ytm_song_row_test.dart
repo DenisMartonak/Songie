@@ -47,8 +47,9 @@ void main() {
     WidgetTester tester,
     YtmSong song, {
     VoidCallback? onTap,
+    bool wide = false,
   }) async {
-    tester.view.physicalSize = const Size(400, 800);
+    tester.view.physicalSize = Size(wide ? 900 : 400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -108,10 +109,21 @@ void main() {
     expect([for (final s in h.radio.played) s.videoId], ['v1']);
   });
 
-  uiTest('tapping the artist opens the artist and does not play', (
+  uiTest('on a phone tapping the artist plays and opens no artist', (
     tester,
   ) async {
     await pumpRow(tester, _lucky);
+    final line = find.textContaining('Daft Punk');
+    await tester.tapAt(tester.getTopLeft(line) + const Offset(10, 6));
+    await settle(tester);
+    expect(find.text('artist UCdaft'), findsNothing);
+    expect([for (final s in h.radio.played) s.videoId], ['v1']);
+  });
+
+  uiTest('on desktop tapping the artist opens the artist and does not play', (
+    tester,
+  ) async {
+    await pumpRow(tester, _lucky, wide: true);
     // The start of the line is the artist; the album after it plays.
     final line = find.textContaining('Daft Punk');
     await tester.tapAt(tester.getTopLeft(line) + const Offset(10, 6));

@@ -888,6 +888,7 @@ class _TitleAndArtist extends ConsumerWidget {
                 track: track,
                 // Another device's track: its artist is not looked up here.
                 enabled: ref.watch(remoteLinkProvider).value == null,
+                onPhone: true,
                 style: TextStyle(
                   color: colors.text.withAlpha(179),
                   fontSize: 14,

@@ -1,4 +1,4 @@
-// Tapping the artist in the mini player.
+// Tapping the artist in the mini player opens Now Playing (SON-45).
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -69,8 +69,9 @@ void main() {
   Finder inMini(String text) =>
       find.descendant(of: find.byType(MiniPlayer), matching: find.text(text));
 
-  uiTest('tapping the artist opens the artist page; tapping the rest opens '
-      'Now Playing', (tester) async {
+  uiTest('tapping the artist opens Now Playing, not the artist page', (
+    tester,
+  ) async {
     final yt = await real(tester, () async {
       await h.db
           .into(h.db.tracks)
@@ -101,16 +102,12 @@ void main() {
     await real(tester, () => h.player.playQueue([yt]));
     await settle(tester);
 
+    // On a phone the artist is a link only in the fullscreen player (SON-45).
     await tester.tap(inMini('Yt artist'));
     await settle(tester);
-    expect(find.text('artist UCyt'), findsOneWidget);
-    expect(find.text('Now Playing stub'), findsNothing);
-
-    GoRouter.of(tester.element(find.text('artist UCyt'))).pop();
-    await settle(tester);
-    await tester.tap(inMini('Yt song'));
-    await settle(tester);
+    expect(find.text('artist UCyt'), findsNothing);
     expect(find.text('Now Playing stub'), findsOneWidget);
+    expect(h.ytm.radioCalls, isEmpty);
   });
 
   uiTest('while controlling another device the strip text is not tappable', (

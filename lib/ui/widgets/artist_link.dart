@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/database.dart';
+import '../shell/adaptive_shell.dart' show phoneBreakpoint;
 import '../ytm/artist_lookup.dart';
 
 /// The first name of an artist line such as "A, B", "A & B" or "A feat. B".
@@ -12,13 +13,16 @@ String firstArtistName(String line) =>
 /// An artist line that opens the artist when tapped: [browseId] when known,
 /// else the one found for [track], else Search for the first name. Its
 /// gesture wins over the row it sits in; the rest of the row is unaffected.
-/// [enabled] false shows plain text.
+/// [enabled] false shows plain text, and so does the phone layout unless
+/// [onPhone] is set: there a stray tap on a song row's artist opened the
+/// artist instead of playing the song.
 class ArtistLink extends ConsumerStatefulWidget {
   const ArtistLink({
     required this.text,
     this.browseId,
     this.track,
     this.enabled = true,
+    this.onPhone = false,
     this.style,
     this.maxLines = 1,
     this.suffix,
@@ -29,6 +33,9 @@ class ArtistLink extends ConsumerStatefulWidget {
   final String? browseId;
   final Track? track;
   final bool enabled;
+
+  /// Whether the link also works in the phone layout (the fullscreen player).
+  final bool onPhone;
   final TextStyle? style;
   final int maxLines;
 
@@ -70,9 +77,11 @@ class _ArtistLinkState extends ConsumerState<ArtistLink> {
 
   @override
   Widget build(BuildContext context) {
+    final phone = MediaQuery.sizeOf(context).width < phoneBreakpoint;
+    final enabled = widget.enabled && (widget.onPhone || !phone);
     final suffix = widget.suffix;
     if (suffix != null) {
-      final linked = widget.enabled && widget.text.trim().isNotEmpty;
+      final linked = enabled && widget.text.trim().isNotEmpty;
       final base = widget.style ?? DefaultTextStyle.of(context).style;
       return Text.rich(
         TextSpan(
@@ -100,11 +109,11 @@ class _ArtistLinkState extends ConsumerState<ArtistLink> {
       widget.text,
       maxLines: widget.maxLines,
       overflow: TextOverflow.ellipsis,
-      style: _hover && widget.enabled
+      style: _hover && enabled
           ? base.copyWith(decoration: TextDecoration.underline)
           : widget.style,
     );
-    if (!widget.enabled || widget.text.trim().isEmpty) return text;
+    if (!enabled || widget.text.trim().isEmpty) return text;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),

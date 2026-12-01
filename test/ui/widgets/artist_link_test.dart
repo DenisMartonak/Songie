@@ -20,6 +20,7 @@ void main() {
     bool enabled = true,
     String? browseId = 'UCdaft',
     Track? track,
+    bool onPhone = false,
   }) async {
     await tester.pumpWidget(
       h.app(
@@ -33,6 +34,7 @@ void main() {
                 browseId: browseId,
                 track: track,
                 enabled: enabled,
+                onPhone: onPhone,
               ),
             ),
           ),
@@ -107,6 +109,30 @@ void main() {
     await settle(tester);
     expect(find.text('Daft Punk & Pharrell'), findsOneWidget);
     expect(h.ytm.radioCalls, hasLength(1));
+  });
+
+  void phoneSize(WidgetTester tester) {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+  }
+
+  uiTest('ArtistLink in the phone layout is plain text', (tester) async {
+    phoneSize(tester);
+    await pump(tester);
+    await tester.tap(find.text('Daft Punk & Pharrell'));
+    await settle(tester);
+    expect(find.text('artist UCdaft'), findsNothing);
+  });
+
+  uiTest('ArtistLink with onPhone opens the artist in the phone layout', (
+    tester,
+  ) async {
+    phoneSize(tester);
+    await pump(tester, onPhone: true);
+    await tester.tap(find.text('Daft Punk & Pharrell'));
+    await settle(tester);
+    expect(find.text('artist UCdaft'), findsOneWidget);
   });
 
   test('firstArtistName splits on the usual separators', () {
