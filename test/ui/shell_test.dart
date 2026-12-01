@@ -679,6 +679,35 @@ void main() {
       },
     );
 
+    testWidgets('the title-bar X clears the query and stays on the page', (
+      tester,
+    ) async {
+      await pumpApp(tester, desktop);
+      final clear = find.byKey(const Key('shell.search.clear'));
+      expect(clear, findsNothing);
+      await tester.enterText(find.byKey(const Key('shell.search')), 'beyonce');
+      await tester.pumpAndSettle();
+      expect(clear, findsOneWidget);
+
+      await tester.tap(clear);
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DesktopShell)),
+      );
+      expect(container.read(searchQueryProvider), isEmpty);
+      expect(clear, findsNothing);
+      expect(router.state.uri.path, '/search');
+      final editable = tester.state<EditableTextState>(
+        find.descendant(
+          of: find.byKey(const Key('shell.search')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(editable.widget.controller.text, isEmpty);
+      // Typing carries on in the field.
+      expect(editable.widget.focusNode.hasFocus, isTrue);
+    });
+
     testWidgets('the search field keeps focus when the first letter opens '
         'Search', (tester) async {
       await pumpApp(tester, desktop);

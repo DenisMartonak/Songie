@@ -8,6 +8,7 @@ import '../../core/log.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
 import '../account/avatar.dart';
+import '../widgets/search_clear_button.dart';
 import 'window_controls.dart';
 
 /// The desktop window's custom title bar: app name, the global search field
@@ -92,8 +93,9 @@ class TitleBar extends ConsumerWidget {
 }
 
 /// The global search field (key `shell.search`), shared by the title bar and
-/// the main-pane search row used when there is no custom title bar.
-class ShellSearchField extends StatelessWidget {
+/// the main-pane search row used when there is no custom title bar. Its X
+/// (key `shell.search.clear`) empties the query and keeps the current page.
+class ShellSearchField extends ConsumerWidget {
   const ShellSearchField({
     required this.controller,
     required this.focusNode,
@@ -115,45 +117,68 @@ class ShellSearchField extends StatelessWidget {
   static const double maxWidth = 520;
   static const double height = 36;
 
+  void _clear(WidgetRef ref) {
+    controller.clear();
+    // Not onChanged: that opens Search, and clearing should stay put.
+    ref.read(searchQueryProvider.notifier).set('');
+    focusNode.requestFocus();
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return SizedBox(
       height: height,
-      child: TextField(
-        key: const Key('shell.search'),
-        controller: controller,
-        focusNode: focusNode,
-        // The shell hands focus back while Search opens; selecting all then
-        // would let the next letter replace the first. Ctrl+K selects itself.
-        selectAllOnFocus: false,
-        onChanged: onChanged,
-        onSubmitted: onSubmitted,
-        onTapOutside: (_) => onTapOutside(),
-        textInputAction: TextInputAction.search,
-        style: TextStyle(color: colors.text, fontSize: 14),
-        cursorColor: colors.accent,
-        cursorHeight: 18,
-        decoration: InputDecoration(
-          isDense: true,
-          filled: true,
-          fillColor: colors.surface,
-          hintText: 'Search  (Ctrl+K)',
-          hintStyle: TextStyle(color: colors.mutedText, fontSize: 14),
-          prefixIcon: Icon(Icons.search, size: 20, color: colors.mutedText),
-          prefixIconConstraints: const BoxConstraints(minWidth: 42),
-          contentPadding: const EdgeInsets.symmetric(vertical: 8),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(height / 2),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(height / 2),
-            borderSide: BorderSide(color: colors.accent, width: 1),
-          ),
-        ),
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (context, value, _) => _field(ref, value.text),
       ),
     );
   }
+
+  Widget _field(WidgetRef ref, String text) => TextField(
+    key: const Key('shell.search'),
+    controller: controller,
+    focusNode: focusNode,
+    // The shell hands focus back while Search opens; selecting all then
+    // would let the next letter replace the first. Ctrl+K selects itself.
+    selectAllOnFocus: false,
+    onChanged: onChanged,
+    onSubmitted: onSubmitted,
+    onTapOutside: (_) => onTapOutside(),
+    textInputAction: TextInputAction.search,
+    style: TextStyle(color: colors.text, fontSize: 14),
+    cursorColor: colors.accent,
+    cursorHeight: 18,
+    decoration: InputDecoration(
+      isDense: true,
+      filled: true,
+      fillColor: colors.surface,
+      hintText: 'Search  (Ctrl+K)',
+      hintStyle: TextStyle(color: colors.mutedText, fontSize: 14),
+      prefixIcon: Icon(Icons.search, size: 20, color: colors.mutedText),
+      prefixIconConstraints: const BoxConstraints(minWidth: 42),
+      suffixIcon: SearchClearButton.orNull(
+        text,
+        key: const Key('shell.search.clear'),
+        onClear: () => _clear(ref),
+        color: colors.mutedText,
+        size: 18,
+      ),
+      suffixIconConstraints: const BoxConstraints(
+        minWidth: height,
+        minHeight: height,
+      ),
+      contentPadding: const EdgeInsets.symmetric(vertical: 8),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(height / 2),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(height / 2),
+        borderSide: BorderSide(color: colors.accent, width: 1),
+      ),
+    ),
+  );
 }
 
 class _WindowButtons extends StatefulWidget {

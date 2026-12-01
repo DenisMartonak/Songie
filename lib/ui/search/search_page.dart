@@ -17,6 +17,7 @@ import '../shell/adaptive_shell.dart';
 import '../friends/user_search_results.dart';
 import '../widgets/artwork.dart';
 import '../widgets/song_menu.dart';
+import '../widgets/search_clear_button.dart';
 import '../ytm/ytm_result_tiles.dart';
 import '../ytm/ytm_song_row.dart';
 import '../widgets/favorite_star.dart';
@@ -172,6 +173,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 }
 
+/// The phone search field; its X (key `search.clear`) empties it at once.
 class _SearchField extends StatelessWidget {
   const _SearchField({required this.controller, required this.onChanged});
 
@@ -179,7 +181,13 @@ class _SearchField extends StatelessWidget {
   final ValueChanged<String> onChanged;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (context, value, _) => _field(context, value.text),
+      );
+
+  Widget _field(BuildContext context, String text) {
     final colors = Theme.of(context).extension<SongiesColors>()!;
     return TextField(
       key: const Key('search.field'),
@@ -195,6 +203,15 @@ class _SearchField extends StatelessWidget {
         hintText: 'Songs, artists, playlists',
         hintStyle: const TextStyle(color: Color(0xFF777777), fontSize: 15),
         prefixIcon: const Icon(Icons.search, color: Color(0xFF333333)),
+        suffixIcon: SearchClearButton.orNull(
+          text,
+          key: const Key('search.clear'),
+          onClear: () {
+            controller.clear();
+            onChanged('');
+          },
+          color: const Color(0xFF333333),
+        ),
         contentPadding: const EdgeInsets.symmetric(vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(colors.radius + 4),

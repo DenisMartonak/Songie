@@ -95,6 +95,34 @@ void main() {
     expect(h.ytm.calls, isEmpty);
   });
 
+  uiTest('the X shows only with text and clears the search at once', (
+    tester,
+  ) async {
+    await seedLibrary(tester);
+    await pumpSearch(tester);
+    final clear = find.byKey(const Key('search.clear'));
+    expect(clear, findsNothing);
+
+    await type(tester, 'daft');
+    await settle(tester);
+    expect(find.text('In your library'), findsOneWidget);
+    expect(clear, findsOneWidget);
+
+    await tester.tap(clear);
+    await settle(tester);
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('search.field')),
+    );
+    expect(field.controller!.text, isEmpty);
+    expect(
+      ProviderScope.containerOf(tester.element(find.byType(SearchPage)))
+          .read(searchQueryProvider),
+      isEmpty,
+    );
+    expect(find.text('Search your library and YouTube Music'), findsOneWidget);
+    expect(clear, findsNothing);
+  });
+
   uiTest('"daft" shows "In your library" first, then the tabs on Songs', (
     tester,
   ) async {
