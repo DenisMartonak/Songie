@@ -13,7 +13,7 @@ import '../island/island_host.dart';
 
 String _songs(int n) => n == 1 ? '1 song' : '$n songs';
 
-/// The hero's Download switch of a YouTube playlist: a down-arrow in a circle,
+/// The Download switch among a playlist's actions: a down-arrow in a circle,
 /// outlined when off and filled with the accent when on.
 class DownloadToggle extends ConsumerStatefulWidget {
   const DownloadToggle({required this.playlistId, super.key});
@@ -107,7 +107,6 @@ class _DownloadToggleState extends ConsumerState<DownloadToggle> {
       key: const Key('playlist.download'),
       tooltip: enabled ? 'Downloaded' : 'Download',
       isSelected: enabled,
-      iconSize: 28,
       color: colors.text,
       selectedIcon: Icon(Icons.arrow_circle_down, color: colors.accent),
       icon: const Icon(Icons.arrow_circle_down_outlined),

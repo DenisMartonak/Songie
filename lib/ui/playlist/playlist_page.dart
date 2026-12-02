@@ -171,6 +171,8 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
     // The hero grows with the text so a two-line title always fits.
     final textScale = MediaQuery.textScalerOf(context).scale(100) / 100;
     final list = rows ?? const <PlaylistTrack>[];
+    final hasYt =
+        summary.source == 'yt' || list.any((r) => r.track.source == 'yt');
     final totalMs = list.fold<int>(0, (sum, r) => sum + r.track.durationMs);
     final order =
         ref.watch(playlistSortProvider(_id)).value ?? defaultPlaylistOrder;
@@ -252,6 +254,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                 playOn: !ref.watch(inRoomProvider),
                 onSendTo: _sendTo,
                 followed: followed,
+                canDownload: hasYt,
                 canShare:
                     signedIn && !followed && summary.id != kFavoritesPlaylistId,
               ),
@@ -267,8 +270,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                   ),
                 ),
               ),
-            if (summary.source == 'yt' ||
-                list.any((r) => r.track.source == 'yt'))
+            if (hasYt)
               _sideSafe(
                 SliverToBoxAdapter(
                   child: _YtActions(
@@ -853,7 +855,11 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
     required this.onSendTo,
     this.followed = false,
     this.canShare = false,
+    this.canDownload = false,
   });
+
+  /// Offers Download (it has YouTube songs).
+  final bool canDownload;
 
   /// Followed from someone's share: no editing (Make a copy, Stop following).
   final bool followed;
@@ -990,6 +996,7 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
                         onSendTo: onSendTo,
                         followed: followed,
                         canShare: canShare,
+                        canDownload: canDownload,
                       ),
                     ),
                     if (!wide)
@@ -1204,7 +1211,7 @@ class _InfoChip extends StatelessWidget {
   }
 }
 
-/// Play all and Shuffle; then Add to queue, the sort and the ⋯ menu, with
+/// Play all, Shuffle and Download; then Add to queue, the sort and the ⋯ menu, with
 /// Search in playlist among them when the page is [wide].
 class _HeroActions extends StatelessWidget {
   const _HeroActions({
@@ -1227,8 +1234,11 @@ class _HeroActions extends StatelessWidget {
     required this.onSendTo,
     required this.followed,
     required this.canShare,
+    required this.canDownload,
   });
 
+  /// Offers Download (it has YouTube songs).
+  final bool canDownload;
   final bool wide;
   final Widget searchField;
   final bool canPlay;
@@ -1275,32 +1285,46 @@ class _HeroActions extends StatelessWidget {
     final padding = EdgeInsets.only(left: 16, right: wide ? 12 : 4);
     return LayoutBuilder(
       builder: (context, box) {
-        // What the other buttons leave: Shuffle, Add to queue (an icon on a
-        // narrow page; a labelled button and the search share what's left
-        // on a wide one), Sort and ⋯, at most 48 px each.
-        final others = 8 + 48 + (wide ? 160 + 4 : 48) + 48 + 48;
+        // What the other buttons leave: Shuffle, Download, Add to queue (an
+        // icon on a narrow page; a labelled button and the search share
+        // what's left on a wide one), Sort and ⋯, at most 48 px each.
+        final others =
+            8 + 48 + (canDownload ? 48 : 0) + (wide ? 160 + 4 : 48) + 48 + 48;
         final playRoom = max(48.0, box.maxWidth - padding.horizontal - others);
-        return Padding(padding: padding, child: _row(queue, playRoom));
+        // Its icon and padding, and the words.
+        final labelled =
+            playRoom >= 66 + MediaQuery.textScalerOf(context).scale(52);
+        return Padding(
+          padding: padding,
+          child: _row(queue, playRoom, labelled: labelled),
+        );
       },
     );
   }
 
-  Widget _row(Widget queue, double playRoom) => Row(
+  Widget _row(Widget queue, double playRoom, {required bool labelled}) => Row(
     children: [
-      // Shrinks (its label ellipsized) before the row would overflow.
-      ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: playRoom),
-        child: FilledButton.icon(
+      if (labelled)
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: playRoom),
+          child: FilledButton.icon(
+            key: const Key('playlist.play'),
+            onPressed: canPlay ? onPlay : null,
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: const Text(
+              'Play all',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        )
+      else
+        IconButton.filled(
           key: const Key('playlist.play'),
+          tooltip: 'Play all',
           onPressed: canPlay ? onPlay : null,
           icon: const Icon(Icons.play_arrow_rounded),
-          label: const Text(
-            'Play all',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
         ),
-      ),
       const SizedBox(width: 8),
       IconButton.filledTonal(
         key: const Key('playlist.shuffle'),
@@ -1308,6 +1332,7 @@ class _HeroActions extends StatelessWidget {
         onPressed: canPlay ? onShuffle : null,
         icon: const Icon(Icons.shuffle_rounded),
       ),
+      if (canDownload) DownloadToggle(playlistId: summary.id),
       // Search takes what room there is, up to 240 px.
       Expanded(
         child: wide
@@ -1620,9 +1645,8 @@ class _BarPlayButton extends StatelessWidget {
   }
 }
 
-/// A YouTube playlist's Sync and Download, and how its downloads are going.
-/// Download (any playlist with YouTube songs) and, for an imported playlist,
-/// Sync.
+/// Sync, for a playlist [imported] from YouTube, and how the downloads of any
+/// playlist with YouTube songs are going.
 class _YtActions extends StatelessWidget {
   const _YtActions({required this.playlistId, required this.imported});
 
@@ -1636,14 +1660,7 @@ class _YtActions extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (imported) YtSyncButton(playlistId: playlistId),
-              DownloadToggle(playlistId: playlistId),
-            ],
-          ),
+          if (imported) YtSyncButton(playlistId: playlistId),
           DownloadStatusLine(playlistId: playlistId),
         ],
       ),

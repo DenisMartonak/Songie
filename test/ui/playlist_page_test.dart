@@ -1035,6 +1035,43 @@ void main() {
   });
 
   group('download switch', () {
+    for (final (width, label) in [
+      (800.0, true),
+      (400.0, true),
+      (360.0, false),
+    ]) {
+      uiTest('Download is right after Shuffle in a $width px page', (
+        tester,
+      ) async {
+        final id = await real(tester, () async {
+          await h.db
+              .into(h.db.tracks)
+              .insert(trackRow(id: 'y1', source: 'yt', ytVideoId: 'vy1'));
+          return h.addPlaylist('Mine', ['y1']);
+        });
+        await pumpPage(tester, id, size: Size(width, 800));
+        expect(tester.takeException(), isNull);
+        final shuffle = tester.getRect(
+          find.byKey(const Key('playlist.shuffle')),
+        );
+        final download = tester.getRect(find.byType(DownloadToggle));
+        expect(download.center.dy, closeTo(shuffle.center.dy, 1));
+        expect(
+          download.left,
+          inInclusiveRange(shuffle.right, shuffle.right + 8),
+        );
+        expect(
+          tester.getRect(find.byTooltip('More').first).right,
+          lessThanOrEqualTo(width),
+        );
+        // Play all loses its label rather than showing a cut one.
+        expect(find.text('Play all'), label ? findsOneWidget : findsNothing);
+        await tester.tap(find.byKey(const Key('playlist.play')));
+        await flush(tester);
+        expect(h.player.state.current?.id, 'y1');
+      });
+    }
+
     uiTest('a Songies playlist with YouTube songs offers Download, not '
         'Sync', (tester) async {
       final id = await real(tester, () async {
