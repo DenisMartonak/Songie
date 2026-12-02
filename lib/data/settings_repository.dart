@@ -80,6 +80,14 @@ const kUpdateNotifyAsked = 'update_notify_asked';
 /// each device keeps its own.
 const kVolume = 'volume';
 
+/// The repeat mode (a `RepeatMode` name), restored at start. Device-local.
+const kRepeat = 'repeat';
+
+/// The queue last played here and the place in it, as JSON (see
+/// `SessionMemory`), restored at start. Device-local.
+const kLastQueue = 'last_queue';
+const kLastPlace = 'last_place';
+
 /// The equalizer preset (an `EqPreset` name, or "off") as builds before SON-8
 /// stored it; read while there is no [kEqSettings].
 const kEqPreset = 'eq_preset';

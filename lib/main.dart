@@ -66,6 +66,8 @@ import 'player/media_controls.dart';
 import 'player/media_library.dart';
 import 'player/player_inputs.dart';
 import 'player/player_service.dart';
+import 'player/repeat_memory.dart';
+import 'player/session_memory.dart';
 import 'player/volume_memory.dart';
 import 'player/stream_resolver.dart';
 import 'player/stream_source.dart';
@@ -323,6 +325,25 @@ Future<ProviderContainer> runSongies({
     player,
     room: () => appContainer?.read(roomServiceProvider).guestView,
   );
+  // Repeat, and what was playing, as they were when the app last closed. The
+  // song waits for play; nothing is loaded.
+  final repeat = savedRepeat(await settings.getString(kRepeat));
+  player.setRepeat(repeat);
+  rememberRepeat(
+    player.states.map((s) => s.repeat),
+    initial: repeat,
+    isGuest: () => inputs.room != null,
+    write: (v) => settings.setString(kRepeat, v),
+  );
+  final session = SessionMemory(
+    player,
+    read: settings.getString,
+    write: settings.setString,
+    tracksByIds: library.tracksByIds,
+    isGuest: () => inputs.room != null,
+  );
+  await session.restore();
+  session.follow();
   // A guest's unplug or call pauses this device only (a local hold).
   bindAudioSession(
     becomingNoisy: backend.becomingNoisy,

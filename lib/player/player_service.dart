@@ -148,6 +148,32 @@ class PlayerState {
   }
 }
 
+/// What was playing, to put back after a restart ([PlayerService.restore]).
+class PlayerSession {
+  const PlayerSession({
+    required this.queue,
+    required this.index,
+    this.position = Duration.zero,
+    this.queuedAhead = 0,
+    this.unshuffled,
+    this.sourcePlaylistId,
+  });
+
+  /// The playing order, with the current song at [index].
+  final List<Track> queue;
+  final int index;
+
+  /// How far the current song was.
+  final Duration position;
+
+  /// See [PlayerState.queuedAhead].
+  final int queuedAhead;
+
+  /// While shuffle is on: the order without it, as indexes into [queue].
+  final List<int>? unshuffled;
+  final String? sourcePlaylistId;
+}
+
 /// A queue slot. Identity (not the track) distinguishes the same track queued
 /// twice.
 class _Entry {
@@ -296,6 +322,10 @@ class PlayerService {
   /// that need the network.
   bool _automatic = false;
 
+  /// Where the current song goes on when it is played, while it is one put
+  /// back by [restore] that has not been loaded yet; null otherwise.
+  Duration? _resumeAt;
+
   /// The entry whose successor was already prefetched.
   _Entry? _prefetchedFor;
 
@@ -402,6 +432,51 @@ class PlayerService {
       ),
     );
     await _startFirstPlayable(_candidates(start, wrap: _wraps));
+  });
+
+  /// What plays now, for [restore]; null with an empty queue.
+  PlayerSession? get session {
+    if (_currentEntry == null) return null;
+    final places = Map<_Entry, int>.identity();
+    for (var i = 0; i < _queue.length; i++) {
+      places[_queue[i]] = i;
+    }
+    return PlayerSession(
+      queue: _state.queue,
+      index: _state.index,
+      position: _state.position,
+      queuedAhead: _queuedAhead,
+      unshuffled: _state.shuffle
+          ? [for (final e in _original) places[e]!]
+          : null,
+      sourcePlaylistId: _state.sourcePlaylistId,
+    );
+  }
+
+  /// Puts [s] back on an empty player, without loading or playing anything:
+  /// [play] goes on from its position. Ignored once something is queued.
+  Future<void> restore(PlayerSession s) => _locked(() async {
+    if (_queue.isNotEmpty || s.index < 0 || s.index >= s.queue.length) return;
+    final entries = _entriesOf(s.queue, null);
+    for (final e in entries.skip(s.index + 1).take(s.queuedAhead)) {
+      e.queued = true;
+    }
+    final order = s.unshuffled;
+    _queue.addAll(entries);
+    _original.addAll(
+      order == null ? entries : [for (final i in order) entries[i]],
+    );
+    _resumeAt = s.position;
+    _emit(
+      _state.copyWith(
+        queue: _queueTracks(),
+        index: s.index,
+        shuffle: order != null,
+        position: s.position,
+        duration: _durationOf(s.queue[s.index]),
+        sourcePlaylistId: s.sourcePlaylistId,
+      ),
+    );
   });
 
   /// Queues [tracks] after the current song and the songs queued before them,
@@ -583,6 +658,11 @@ class PlayerService {
   });
 
   Future<void> seek(Duration d) => _locked(() async {
+    if (_resumeAt != null) {
+      _resumeAt = d;
+      _emit(_state.copyWith(position: d));
+      return;
+    }
     if (!_loaded) return;
     _wasCompleted = false;
     await _backend.seek(d);
@@ -808,6 +888,8 @@ class PlayerService {
     );
   }
 
+  void setRepeat(RepeatMode mode) => _emit(_state.copyWith(repeat: mode));
+
   void cycleRepeat() {
     final next = switch (_state.repeat) {
       RepeatMode.off => RepeatMode.all,
@@ -893,12 +975,13 @@ class PlayerService {
 
   /// Starts the first entry of [candidates] that can be played. Missing files
   /// are reported through `onMissing`, and every skipped song is published as
-  /// a [PlayerState.notice]. Stops after [maxConsecutiveSkips] failed starts in
+  /// a [PlayerState.notice]. A song starts at [from]. Stops after [maxConsecutiveSkips] failed starts in
   /// a row. If none can be played, either gives up (stop + error) or just
   /// reports failure.
   Future<bool> _startFirstPlayable(
     List<_Entry> tried, {
     bool giveUpOnFailure = true,
+    Duration from = Duration.zero,
   }) async {
     final candidates = skipUnplayable || tried.length < 2
         ? tried
@@ -923,7 +1006,11 @@ class PlayerService {
       }
       // Only the song the user picked may ask to install the runtime, not
       // the ones a skip lands on after it.
-      if (await _tryStart(entry, mayAsk: identical(entry, candidates.first))) {
+      if (await _tryStart(
+        entry,
+        mayAsk: identical(entry, candidates.first),
+        from: from,
+      )) {
         return true;
       }
       if (await _haltOnNetworkFailure()) return false;
@@ -982,7 +1069,15 @@ class PlayerService {
     if (entry == null) return;
     if (!_loaded) {
       _failedStarts = 0;
-      await _startFirstPlayable([entry]);
+      final from = _resumeAt;
+      final started = await _startFirstPlayable([
+        entry,
+      ], from: from ?? Duration.zero);
+      if (!started && from != null) {
+        // Say, offline: the next try goes on from there too.
+        _resumeAt = from;
+        _emit(_state.copyWith(position: from));
+      }
       return;
     }
     _wasCompleted = false;
@@ -1019,8 +1114,10 @@ class PlayerService {
     _Entry entry, {
     bool report = true,
     bool mayAsk = false,
+    Duration from = Duration.zero,
   }) async {
     final track = entry.track;
+    _resumeAt = null;
     _prefetchedFor = null;
     _lastFailureReason = null;
     _skipQuietly = false;
@@ -1036,7 +1133,7 @@ class PlayerService {
         _emit(
           _state.copyWith(
             index: index,
-            position: Duration.zero,
+            position: from,
             buffered: Duration.zero,
             buffering: true,
             duration: _durationOf(track),
@@ -1097,7 +1194,7 @@ class PlayerService {
         _emit(
           _state.copyWith(
             index: index,
-            position: Duration.zero,
+            position: from,
             buffered: Duration.zero,
             buffering: false,
             duration: _durationOf(track),
@@ -1105,11 +1202,14 @@ class PlayerService {
         );
         try {
           await _backend.setSource(value);
+          if (from > Duration.zero) await _backend.seek(from);
           await _backend.play();
         } catch (e, s) {
           AppLog.w('Backend failed to play ${track.id}', e, s);
           // Usually an expired or IP-bound stream URL (HTTP 403).
-          if (await _retryWithFreshStream(entry, report: report)) return true;
+          if (await _retryWithFreshStream(entry, report: report, from: from)) {
+            return true;
+          }
           _lastFailureReason ??= playbackFailedError;
           return false;
         }
@@ -1137,12 +1237,13 @@ class PlayerService {
   Future<bool> _retryWithFreshStream(
     _Entry entry, {
     required bool report,
+    Duration from = Duration.zero,
   }) async {
     if (entry.track.source != 'yt' || entry.engineRetried) return false;
     entry.engineRetried = true;
     _resolver.invalidate(entry.track);
     _networkFailure = null;
-    return _tryStart(entry, report: report);
+    return _tryStart(entry, report: report, from: from);
   }
 
   Future<bool> _isOffline() async {
@@ -1225,6 +1326,7 @@ class PlayerService {
   void _markStopped() {
     _loaded = false;
     _loadedEntry = null;
+    _resumeAt = null;
     _wasCompleted = false;
     _generation++;
     _emit(
@@ -1279,7 +1381,8 @@ class PlayerService {
     final completedNow = s.completed && !_wasCompleted;
     _wasCompleted = s.completed;
     // The previous track's ticks would overwrite the resolving one's state.
-    if (_resolving) return;
+    // Nor does an idle engine know where a restored song was.
+    if (_resolving || _resumeAt != null) return;
     _emit(
       _state.copyWith(
         position: s.position,
