@@ -25,7 +25,9 @@ void main() {
         'end': start.add(const Duration(minutes: 4)).millisecondsSinceEpoch,
       });
       final assets = a['assets']! as Map;
-      expect(assets['large_image'], 'https://i.ytimg.com/vi/abc/hqdefault.jpg');
+      // 16:9 with no bars: Discord cuts its square out of the picture itself
+      // (hqdefault is 4:3, with black bars above and below).
+      expect(assets['large_image'], 'https://i.ytimg.com/vi/abc/mqdefault.jpg');
       expect(assets['large_text'], 'RAM');
       expect(assets['small_image'], kDiscordLogoAsset);
       expect(a['buttons'], [

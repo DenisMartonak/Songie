@@ -156,9 +156,11 @@ Map<String, Object?> discordActivity(
   Duration? duration,
 }) {
   final videoId = track.source == 'yt' ? track.ytVideoId : null;
+  // The one size every video has without black bars: 16:9, and Discord shows
+  // the square in its middle, which is a song's whole cover.
   final cover = videoId == null
       ? null
-      : 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg';
+      : 'https://i.ytimg.com/vi/$videoId/mqdefault.jpg';
   final artist = track.artist.trim();
   final album = track.album?.trim();
   return {
