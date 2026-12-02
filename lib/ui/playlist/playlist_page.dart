@@ -40,6 +40,7 @@ import '../island/island_host.dart';
 import '../widgets/song_menu.dart';
 import '../widgets/favorite_star.dart';
 import '../widgets/playlist_art.dart';
+import '../widgets/queue_swipe.dart';
 import '../widgets/search_clear_button.dart';
 import 'hero_backdrop.dart';
 import 'playlist_view.dart';
@@ -310,8 +311,8 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                             : DismissDirection.endToStart,
                         // Swiping right queues the song and springs back;
                         // swiping left removes it.
-                        background: const _SwipeBackground.queue(),
-                        secondaryBackground: const _SwipeBackground.remove(),
+                        background: const QueueSwipeBackground(),
+                        secondaryBackground: const _RemoveBackground(),
                         confirmDismiss: (direction) async {
                           if (direction == DismissDirection.endToStart) {
                             return true;
@@ -1833,30 +1834,17 @@ class _SharingLine extends StatelessWidget {
   }
 }
 
-class _SwipeBackground extends StatelessWidget {
-  const _SwipeBackground.queue() : _remove = false;
-  const _SwipeBackground.remove() : _remove = true;
-
-  final bool _remove;
+/// What shows behind a row swiped left to remove it.
+class _RemoveBackground extends StatelessWidget {
+  const _RemoveBackground();
 
   @override
-  Widget build(BuildContext context) {
-    if (_remove) {
-      return Container(
-        color: Theme.of(context).colorScheme.error,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: const Icon(Icons.delete_outline, color: Colors.white),
-      );
-    }
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      color: scheme.primary,
-      alignment: Alignment.centerLeft,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Icon(Icons.queue_music, color: scheme.onPrimary),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+    color: Theme.of(context).colorScheme.error,
+    alignment: Alignment.centerRight,
+    padding: const EdgeInsets.symmetric(horizontal: 24),
+    child: const Icon(Icons.delete_outline, color: Colors.white),
+  );
 }
 
 class _EmptyPlaylist extends StatelessWidget {

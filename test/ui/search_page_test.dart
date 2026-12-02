@@ -2,14 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:songies/core/connectivity.dart';
 import 'package:songies/core/result.dart';
 import 'package:songies/innertube/ytm_models.dart';
 import 'package:songies/providers.dart';
+import 'package:songies/room/room_protocol.dart' show RoomRole;
 import 'package:songies/ui/motion/fade_slide_in.dart';
 import 'package:songies/ui/motion/pressable.dart';
+import 'package:songies/ui/room/room_button.dart' show roomGuestRoleProvider;
 import 'package:songies/ui/search/search_page.dart';
 import 'package:songies/ui/ytm/ytm_song_row.dart';
 
@@ -46,6 +49,7 @@ void main() {
   Future<void> pumpSearch(
     WidgetTester tester, {
     Size size = const Size(400, 900),
+    List<Override> extraOverrides = const [],
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -53,6 +57,7 @@ void main() {
     await tester.pumpWidget(
       h.app(
         initialLocation: '/search',
+        extraOverrides: extraOverrides,
         routes: [
           GoRoute(
             path: '/search',
@@ -445,6 +450,89 @@ void main() {
       await search(tester);
       expect(find.byKey(const Key('search.library.showAll')), findsNothing);
       expect(find.text('One More Time'), findsOneWidget);
+    });
+  });
+
+  group('swiping right adds to the queue (SON-49)', () {
+    const swipe = Offset(350, 0);
+    final local = find.byKey(const Key('search.song.t1'));
+    final remote = find.byKey(const Key('ytm.song.v1'));
+
+    Future<void> search(
+      WidgetTester tester, {
+      List<Override> extraOverrides = const [],
+    }) async {
+      await seedLibrary(tester);
+      h.ytm.answer('daft', YtmSearchKind.songs, [_lucky, _around]);
+      await pumpSearch(tester, extraOverrides: extraOverrides);
+      await type(tester, 'daft');
+      await settle(tester);
+    }
+
+    uiTest('a library song; the row stays', (tester) async {
+      await search(tester);
+      await tester.drag(local, swipe);
+      await settle(tester);
+      expect([for (final t in h.player.state.queue) t.id], ['t1']);
+      expect(h.player.state.playing, isFalse);
+      expect(find.text('Added to queue'), findsOneWidget);
+      expect(local, findsOneWidget);
+    });
+
+    uiTest('a YouTube Music song is stored, then queued', (tester) async {
+      await search(tester);
+      await tester.drag(remote, swipe);
+      await settle(tester);
+      expect(h.ytStore.upserted, ['v1']);
+      expect([for (final t in h.player.state.queue) t.ytVideoId], ['v1']);
+      expect(h.radio.played, isEmpty);
+      expect(remote, findsOneWidget);
+    });
+
+    uiTest('a song that cannot be stored says so', (tester) async {
+      h.ytStore.failUpsert = const Failure(FailureKind.io, 'full');
+      await search(tester);
+      await tester.drag(remote, swipe);
+      await settle(tester);
+      expect(find.text("Couldn't add that song"), findsOneWidget);
+      expect(h.player.state.queue, isEmpty);
+    });
+
+    uiTest('swiping left does nothing', (tester) async {
+      await search(tester);
+      await tester.drag(local, -swipe);
+      await settle(tester);
+      expect(h.player.state.queue, isEmpty);
+      expect(local, findsOneWidget);
+    });
+
+    DismissDirection direction(WidgetTester tester, Finder row) => tester
+        .widget<Dismissible>(
+          find.ancestor(of: row, matching: find.byType(Dismissible)),
+        )
+        .direction;
+
+    uiTest('a room listener cannot swipe', (tester) async {
+      await search(
+        tester,
+        extraOverrides: [
+          roomGuestRoleProvider.overrideWithValue(RoomRole.listener),
+        ],
+      );
+      expect(direction(tester, remote), DismissDirection.none);
+    });
+
+    uiTest('a room guest who may queue swipes all but local files', (
+      tester,
+    ) async {
+      await search(
+        tester,
+        extraOverrides: [
+          roomGuestRoleProvider.overrideWithValue(RoomRole.queue),
+        ],
+      );
+      expect(direction(tester, remote), DismissDirection.startToEnd);
+      expect(direction(tester, local), DismissDirection.none);
     });
   });
 }

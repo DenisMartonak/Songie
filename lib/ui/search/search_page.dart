@@ -17,6 +17,7 @@ import '../shell/adaptive_shell.dart';
 import '../friends/user_search_results.dart';
 import '../widgets/artwork.dart';
 import '../widgets/song_menu.dart';
+import '../widgets/queue_swipe.dart';
 import '../widgets/search_clear_button.dart';
 import '../ytm/ytm_result_tiles.dart';
 import '../ytm/ytm_song_row.dart';
@@ -355,9 +356,10 @@ class _Results extends ConsumerWidget {
     return [
       for (final (i, item) in items.indexed)
         ?switch (item) {
-          YtmSong s => YtmSongRow(
-            song: s,
+          YtmSong s => QueueSwipe(
             key: ValueKey('ytm.$tab.$i.${s.videoId}'),
+            song: MenuSong.ytm(s),
+            child: YtmSongRow(song: s),
           ),
           YtmAlbum a => YtmAlbumTile(
             album: a,
@@ -629,17 +631,21 @@ class _SongRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final menu = songMenuOpeners(context, ref, MenuSong.track(track));
-    return _ResultRow(
-      rowKey: Key('search.song.${track.id}'),
-      artworkRef: track.artworkRef,
-      seed: track.id,
-      title: track.title,
-      subtitle: track.artist,
-      onTap: () => ref.read(playerInputsProvider).playQueue([track]),
-      onLongPress: menu.onLongPress,
-      onSecondaryTapUp: menu.onSecondaryTapUp,
-      trailing: FavoriteStar(song: MenuSong.track(track)),
+    final song = MenuSong.track(track);
+    final menu = songMenuOpeners(context, ref, song);
+    return QueueSwipe(
+      song: song,
+      child: _ResultRow(
+        rowKey: Key('search.song.${track.id}'),
+        artworkRef: track.artworkRef,
+        seed: track.id,
+        title: track.title,
+        subtitle: track.artist,
+        onTap: () => ref.read(playerInputsProvider).playQueue([track]),
+        onLongPress: menu.onLongPress,
+        onSecondaryTapUp: menu.onSecondaryTapUp,
+        trailing: FavoriteStar(song: song),
+      ),
     );
   }
 }
