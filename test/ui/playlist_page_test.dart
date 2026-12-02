@@ -1274,6 +1274,47 @@ void main() {
       expect(await order(tester, id), ['c', 'a', 'b']);
     });
 
+    uiTest('Descending turns the order around, is kept, and Default goes back '
+        'to the order added (SON-48)', (tester) async {
+      Future<void> direction(String name) async {
+        await tester.tap(find.byKey(const Key('playlist.sort')));
+        await settle(tester);
+        await tester.tap(find.byKey(Key('playlist.sort.$name')));
+        await settle(tester);
+      }
+
+      final id = await mixed(tester);
+      await pumpPage(tester, id);
+      await sortBy(tester, PlaylistSort.title);
+      await direction('descending');
+      expect(titles(tester), ['Charlie', 'Bravo', 'Alpha']);
+      final stored = await real(
+        tester,
+        () =>
+            SettingsRepository(h.db)
+                .watchString('$kPlaylistSortPrefix$id')
+                .first,
+      );
+      expect(stored, 'title:desc');
+
+      // Another sort keeps the direction.
+      await sortBy(tester, PlaylistSort.duration);
+      expect(titles(tester), ['Charlie', 'Bravo', 'Alpha']);
+      await direction('ascending');
+      expect(titles(tester), ['Alpha', 'Bravo', 'Charlie']);
+
+      await direction('descending');
+      await sortBy(tester, PlaylistSort.added);
+      expect(titles(tester), ['Charlie', 'Alpha', 'Bravo']);
+      expect(handles, findsNWidgets(3));
+
+      // Newest first: shown turned around, so no dragging.
+      await direction('descending');
+      expect(titles(tester), ['Bravo', 'Alpha', 'Charlie']);
+      expect(handles, findsNothing);
+      expect(await order(tester, id), ['c', 'a', 'b']);
+    });
+
     uiTest('a kept sort shows when the page opens again', (tester) async {
       final id = await mixed(tester);
       await real(

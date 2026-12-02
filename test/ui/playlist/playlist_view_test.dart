@@ -72,11 +72,38 @@ void main() {
     expect(playlistView(rows, PlaylistSort.added, '   '), hasLength(3));
   });
 
-  test('stored names map back to a sort; anything else is Default', () {
-    expect(PlaylistSort.fromStored('title'), PlaylistSort.title);
-    expect(PlaylistSort.fromStored('duration'), PlaylistSort.duration);
-    expect(PlaylistSort.fromStored(null), PlaylistSort.added);
-    expect(PlaylistSort.fromStored('bogus'), PlaylistSort.added);
+  test('descending turns each order around', () {
+    List<String> desc(PlaylistSort sort) =>
+        ids(playlistView(rows, sort, '', descending: true));
+    expect(desc(PlaylistSort.added), ['3', '2', '1']);
+    expect(desc(PlaylistSort.title), ['3', '1', '2']);
+    expect(desc(PlaylistSort.duration), ['1', '3', '2']);
+  });
+
+  test('ties keep the order added, descending too', () {
+    final same = [row('1'), row('2'), row('3')];
+    expect(ids(playlistView(same, PlaylistSort.title, '', descending: true)), [
+      '1',
+      '2',
+      '3',
+    ]);
+  });
+
+  test('orders are stored and read back; a 1.7.0 name is ascending', () {
+    for (final sort in PlaylistSort.values) {
+      for (final descending in [false, true]) {
+        final order = (sort: sort, descending: descending);
+        expect(playlistOrderFrom(storedPlaylistOrder(order)), order);
+      }
+    }
+    expect(storedPlaylistOrder(defaultPlaylistOrder), isNull);
+    expect(playlistOrderFrom('title'), (
+      sort: PlaylistSort.title,
+      descending: false,
+    ));
+    expect(playlistOrderFrom(null), defaultPlaylistOrder);
+    expect(playlistOrderFrom('bogus'), defaultPlaylistOrder);
+    expect(playlistOrderFrom('bogus:desc'), defaultPlaylistOrder);
   });
 
   test('count and length texts', () {

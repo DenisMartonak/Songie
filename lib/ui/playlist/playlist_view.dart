@@ -11,20 +11,47 @@ enum PlaylistSort {
   const PlaylistSort(this.label);
 
   final String label;
+}
 
-  /// The sort stored as [name], or [added] for none or an unknown one.
-  static PlaylistSort fromStored(String? name) =>
-      values.where((s) => s.name == name).firstOrNull ?? added;
+/// A [PlaylistSort] and its direction (SON-48).
+typedef PlaylistOrder = ({PlaylistSort sort, bool descending});
+
+/// The order added, oldest first: the only one songs can be dragged in.
+const PlaylistOrder defaultPlaylistOrder = (
+  sort: PlaylistSort.added,
+  descending: false,
+);
+
+const String _descendingSuffix = ':desc';
+
+/// How [order] is stored: "title", "title:desc"; null for the default.
+String? storedPlaylistOrder(PlaylistOrder order) =>
+    order == defaultPlaylistOrder
+    ? null
+    : '${order.sort.name}${order.descending ? _descendingSuffix : ''}';
+
+/// The order stored as [value], or the default for none or an unknown one.
+PlaylistOrder playlistOrderFrom(String? value) {
+  if (value == null) return defaultPlaylistOrder;
+  final descending = value.endsWith(_descendingSuffix);
+  final name = descending
+      ? value.substring(0, value.length - _descendingSuffix.length)
+      : value;
+  final sort = PlaylistSort.values.where((s) => s.name == name).firstOrNull;
+  return sort == null
+      ? defaultPlaylistOrder
+      : (sort: sort, descending: descending);
 }
 
 /// The rows a playlist page shows: those matching [query] (title, artist or
-/// album, ignoring case and accents), in [sort] order. Ties keep the order
-/// added.
+/// album, ignoring case and accents), in [sort] order, turned around when
+/// [descending]. Ties keep the order added.
 List<PlaylistTrack> playlistView(
   List<PlaylistTrack> rows,
   PlaylistSort sort,
-  String query,
-) {
+  String query, {
+  bool descending = false,
+}) {
   final q = normalizeForSearch(query);
   final shown = q.isEmpty
       ? [...rows]
@@ -35,18 +62,19 @@ List<PlaylistTrack> playlistView(
             ).contains(q))
               r,
         ];
+  final sign = descending ? -1 : 1;
   switch (sort) {
     case PlaylistSort.added:
-      return shown;
+      return descending ? shown.reversed.toList() : shown;
     case PlaylistSort.title:
       final keys = {
         for (final r in shown) r: normalizeForSearch(r.track.title),
       };
-      return _stableSort(shown, (a, b) => keys[a]!.compareTo(keys[b]!));
+      return _stableSort(shown, (a, b) => sign * keys[a]!.compareTo(keys[b]!));
     case PlaylistSort.duration:
       return _stableSort(
         shown,
-        (a, b) => a.track.durationMs.compareTo(b.track.durationMs),
+        (a, b) => sign * a.track.durationMs.compareTo(b.track.durationMs),
       );
   }
 }

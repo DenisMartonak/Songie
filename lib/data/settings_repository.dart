@@ -162,7 +162,8 @@ const kSongMatches = 'song_matches';
 /// instead of a list (SON-9). Device-local: a phone and a desktop can differ.
 const kLibraryCards = 'library_cards';
 
-/// A playlist page's sort (a `PlaylistSort` name), under
+/// A playlist page's sort (a `PlaylistSort` name, `:desc` after it when
+/// descending), under
 /// `playlist_sort:<playlist id>`. Device-local.
 const kPlaylistSortPrefix = 'playlist_sort:';
 

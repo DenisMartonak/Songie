@@ -1267,11 +1267,11 @@ final lyricsOffsetProvider = StreamProvider.autoDispose
 
 /// A playlist page's sort on this device (Default unless changed).
 final playlistSortProvider = StreamProvider.autoDispose
-    .family<PlaylistSort, String>(
+    .family<PlaylistOrder, String>(
       (ref, playlistId) => ref
           .watch(settingsRepositoryProvider)
           .watchString('$kPlaylistSortPrefix$playlistId')
-          .map(PlaylistSort.fromStored)
+          .map(playlistOrderFrom)
           .distinct(),
     );
 

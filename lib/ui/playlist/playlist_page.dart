@@ -170,13 +170,23 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
     final textScale = MediaQuery.textScalerOf(context).scale(100) / 100;
     final list = rows ?? const <PlaylistTrack>[];
     final totalMs = list.fold<int>(0, (sum, r) => sum + r.track.durationMs);
-    final sort =
-        ref.watch(playlistSortProvider(_id)).value ?? PlaylistSort.added;
+    final order =
+        ref.watch(playlistSortProvider(_id)).value ?? defaultPlaylistOrder;
     // Play all and Shuffle take the sorted order; the list shows the matches.
-    final sorted = playlistView(list, sort, '');
-    final shown = playlistView(list, sort, _query);
+    final sorted = playlistView(
+      list,
+      order.sort,
+      '',
+      descending: order.descending,
+    );
+    final shown = playlistView(
+      list,
+      order.sort,
+      _query,
+      descending: order.descending,
+    );
     // Dragging only makes sense in the order added, with every row shown.
-    final arranged = sort != PlaylistSort.added || _query.trim().isNotEmpty;
+    final arranged = order != defaultPlaylistOrder || _query.trim().isNotEmpty;
     final dominant = ref
         .watch(artPaletteProvider(summary.coverRef))
         .value
@@ -231,8 +241,8 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                 onQueueAll: () => _queueAll(sorted, canQueue),
                 search: _search,
                 onSearch: (q) => setState(() => _query = q),
-                sort: sort,
-                onSort: _setSort,
+                order: order,
+                onOrder: _setOrder,
                 onMenu: (action) => _onMenu(action, summary),
                 listenTogether: listenTogether,
                 devices: playOnDevices(ref.watch(remoteDevicesProvider).value),
@@ -456,12 +466,9 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
     );
   }
 
-  void _setSort(PlaylistSort sort) => ref
+  void _setOrder(PlaylistOrder order) => ref
       .read(settingsRepositoryProvider)
-      .setString(
-        '$kPlaylistSortPrefix$_id',
-        sort == PlaylistSort.added ? null : sort.name,
-      );
+      .setString('$kPlaylistSortPrefix$_id', storedPlaylistOrder(order));
 
   Future<void> _remove(List<PlaylistTrack> rows, int index) async {
     final removed = rows[index];
@@ -835,8 +842,8 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
     required this.onQueueAll,
     required this.search,
     required this.onSearch,
-    required this.sort,
-    required this.onSort,
+    required this.order,
+    required this.onOrder,
     required this.onMenu,
     required this.listenTogether,
     required this.devices,
@@ -873,8 +880,8 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
   final VoidCallback onQueueAll;
   final TextEditingController search;
   final ValueChanged<String> onSearch;
-  final PlaylistSort sort;
-  final ValueChanged<PlaylistSort> onSort;
+  final PlaylistOrder order;
+  final ValueChanged<PlaylistOrder> onOrder;
   final ValueChanged<_MenuAction> onMenu;
 
   /// The menu offers Listen together.
@@ -966,8 +973,8 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
                         onShuffle: onShuffle,
                         canQueueAll: canQueueAll,
                         onQueueAll: onQueueAll,
-                        sort: sort,
-                        onSort: onSort,
+                        order: order,
+                        onOrder: onOrder,
                         hasOwnCover: summary.hasOwnCover,
                         builtIn: summary.id == kFavoritesPlaylistId,
                         onMenu: onMenu,
@@ -1202,8 +1209,8 @@ class _HeroActions extends StatelessWidget {
     required this.onShuffle,
     required this.canQueueAll,
     required this.onQueueAll,
-    required this.sort,
-    required this.onSort,
+    required this.order,
+    required this.onOrder,
     required this.hasOwnCover,
     required this.builtIn,
     required this.onMenu,
@@ -1222,8 +1229,8 @@ class _HeroActions extends StatelessWidget {
   final VoidCallback onShuffle;
   final bool canQueueAll;
   final VoidCallback onQueueAll;
-  final PlaylistSort sort;
-  final ValueChanged<PlaylistSort> onSort;
+  final PlaylistOrder order;
+  final ValueChanged<PlaylistOrder> onOrder;
 
   /// Followed (read-only): Make a copy and Stop following, no editing.
   final bool followed;
@@ -1310,7 +1317,7 @@ class _HeroActions extends StatelessWidget {
       ),
       queue,
       if (wide) const SizedBox(width: 4),
-      _SortButton(sort: sort, onSort: onSort),
+      _SortButton(order: order, onOrder: onOrder),
       _menu(),
     ],
   );
@@ -1382,32 +1389,46 @@ class _HeroActions extends StatelessWidget {
   );
 }
 
-/// Sort: Default (order added), Title, Duration. Tinted while not Default.
+/// Sort: Default (order added), Title or Duration, then Ascending or
+/// Descending. Tinted while not the default order.
 class _SortButton extends StatelessWidget {
-  const _SortButton({required this.sort, required this.onSort});
+  const _SortButton({required this.order, required this.onOrder});
 
-  final PlaylistSort sort;
-  final ValueChanged<PlaylistSort> onSort;
+  final PlaylistOrder order;
+  final ValueChanged<PlaylistOrder> onOrder;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<SongiesColors>()!;
-    return PopupMenuButton<PlaylistSort>(
+    return PopupMenuButton<PlaylistOrder>(
       key: const Key('playlist.sort'),
       tooltip: 'Sort',
       icon: Icon(
         Icons.sort_rounded,
-        color: sort == PlaylistSort.added ? null : colors.accent,
+        color: order == defaultPlaylistOrder ? null : colors.accent,
       ),
-      initialValue: sort,
-      onSelected: onSort,
+      onSelected: onOrder,
       itemBuilder: (_) => [
         for (final s in PlaylistSort.values)
           CheckedPopupMenuItem(
             key: Key('playlist.sort.${s.name}'),
-            value: s,
-            checked: s == sort,
+            // Default goes back to the order added, where songs can be
+            // dragged; the others keep the direction.
+            value: s == PlaylistSort.added
+                ? defaultPlaylistOrder
+                : (sort: s, descending: order.descending),
+            checked: s == order.sort,
             child: Text(s.label),
+          ),
+        const PopupMenuDivider(),
+        for (final descending in [false, true])
+          CheckedPopupMenuItem(
+            key: Key(
+              'playlist.sort.${descending ? 'descending' : 'ascending'}',
+            ),
+            value: (sort: order.sort, descending: descending),
+            checked: descending == order.descending,
+            child: Text(descending ? 'Descending' : 'Ascending'),
           ),
       ],
     );
