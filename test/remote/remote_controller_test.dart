@@ -446,13 +446,23 @@ void main() {
       ),
     );
 
-    ctlTest('next and playAt count them down', (r) {
+    ctlTest('next and playAt one of them count them down', (r) {
       connect(r);
       expect(r.ctl.state.queuedAhead, 2);
       r.ctl.next();
       expect(r.ctl.state.queuedAhead, 1);
-      r.ctl.playAt(3);
+      r.ctl.playAt(2);
       expect(r.ctl.state.queuedAhead, 0);
+    });
+
+    ctlTest('a jump past them takes them along', (r) {
+      connect(r);
+      r.ctl.playAt(3);
+      expect(r.ctl.state.queue.map((t) => t.id), ['a', 'd', 'b', 'c']);
+      expect(r.ctl.state.current?.id, 'd');
+      expect(r.ctl.state.queuedAhead, 2);
+      r.flush();
+      expect(r.commands.single.args, {'index': 3, 'track': 'd'});
     });
 
     ctlTest('removing one, or a song after them', (r) {

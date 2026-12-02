@@ -507,7 +507,13 @@ class RoomGuest {
     if (!_loaded || !_playerHoldsQueue()) {
       if (_player.state.shuffle) _player.setShuffle(false);
       _loaded = true;
-      await _player.playQueue(_tracks, startIndex: target, addedBy: _bys);
+      // Exactly the host's queue: nothing this device had queued itself.
+      await _player.playQueue(
+        _tracks,
+        startIndex: target,
+        addedBy: _bys,
+        keepQueued: false,
+      );
       if (await _stopped()) return;
       _checkStarted(target);
     } else if (_player.state.index != target) {

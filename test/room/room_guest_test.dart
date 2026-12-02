@@ -186,6 +186,32 @@ void main() {
     expect([for (final t in r.guestPlayer.state.queue) t.id], ['a', 'b', 'c']);
   });
 
+  guestTest('songs the guest had queued itself stay out of the room; the '
+      "host's queued songs survive a new queue for both (SON-47)", (r) {
+    List<String> queue(PlayerService p) => [
+      for (final t in p.state.queue) t.id,
+    ];
+    r.guestPlayer.playQueue([track('x')]);
+    r.guestPlayer.addToQueue([track('y')]);
+    r.hostPlays([track('a'), track('b')]);
+    r.hostPlayer.addToQueue([track('q')]);
+    r.settle();
+    r.join();
+    expect(queue(r.guestPlayer), ['a', 'q', 'b']);
+    expect(r.guestPlayer.state.queuedAhead, 0);
+
+    r.hostPlays([track('c'), track('d')]);
+    r.settle();
+    expect(queue(r.hostPlayer), ['c', 'q', 'd']);
+    expect(queue(r.guestPlayer), ['c', 'q', 'd']);
+    r.hostPlayer.playAt(2);
+    r.settle();
+    expect(queue(r.hostPlayer), ['c', 'd', 'q']);
+    expect(queue(r.guestPlayer), ['c', 'd', 'q']);
+    expect(r.guestSong, 'd');
+    expect(r.guestPlayer.state.playing, isTrue);
+  });
+
   guestTest("the host's next moves the guest", (r) {
     r.hostPlays([track('a'), track('b'), track('c')]);
     r.join();

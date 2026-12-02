@@ -323,29 +323,41 @@ class PlayerService {
 
   // --- commands -------------------------------------------------------------
 
-  /// [addedBy], in step with [tracks], says who added each (see
-  /// [PlayerState.addedBy]).
+  /// Plays [tracks] from [startIndex] in place of what was played. Songs the
+  /// user queued ([addToQueue]) that have not played yet stay, right after
+  /// the started one, unless [keepQueued] is false. [addedBy], in step with
+  /// [tracks], says who added each (see [PlayerState.addedBy]).
   Future<void> playQueue(
     List<Track> tracks, {
     int startIndex = 0,
     String? sourcePlaylistId,
     List<String?>? addedBy,
+    bool keepQueued = true,
   }) {
     final epoch = ++_queueEpoch;
-    return _playQueue(tracks, startIndex, sourcePlaylistId, epoch, addedBy);
+    return _playQueue(
+      tracks,
+      startIndex,
+      sourcePlaylistId,
+      epoch,
+      addedBy: addedBy,
+      keepQueued: keepQueued,
+    );
   }
 
   Future<void> _playQueue(
     List<Track> tracks,
     int startIndex,
     String? sourcePlaylistId,
-    int epoch, [
+    int epoch, {
     List<String?>? addedBy,
-  ]) => _locked(() async {
+    bool keepQueued = true,
+  }) => _locked(() async {
     _stateEpoch = epoch;
     _engineFailures = 0;
     _failedStarts = 0;
     final entries = _entriesOf(tracks, addedBy);
+    final waiting = keepQueued ? _waitingQueued() : const <_Entry>[];
     _original
       ..clear()
       ..addAll(entries);
@@ -363,8 +375,8 @@ class PlayerService {
       return;
     }
     var start = startIndex.clamp(0, entries.length - 1);
+    final first = entries[start];
     if (_state.shuffle) {
-      final first = entries[start];
       _queue
         ..add(first)
         ..addAll(_shuffled(entries.where((e) => !identical(e, first))));
@@ -372,6 +384,7 @@ class PlayerService {
     } else {
       _queue.addAll(entries);
     }
+    _insertAfter(first, waiting);
     _emit(
       _state.copyWith(
         queue: _queueTracks(),
@@ -483,6 +496,25 @@ class PlayerService {
     return n;
   }
 
+  /// The queued songs still to play: those after the current one, and the
+  /// current one itself when it was queued and never started (songs queued on
+  /// an empty player).
+  List<_Entry> _waitingQueued() {
+    final current = _currentEntry;
+    if (current == null) return const [];
+    final i = _state.index;
+    return [
+      if (current.queued && !identical(current, _loadedEntry)) current,
+      ..._queue.sublist(i + 1, i + 1 + _queuedAhead),
+    ];
+  }
+
+  /// Puts [entries] right after [entry], in both orders.
+  void _insertAfter(_Entry entry, List<_Entry> entries) {
+    _queue.insertAll(_queue.indexOf(entry) + 1, entries);
+    _original.insertAll(_original.indexOf(entry) + 1, entries);
+  }
+
   void _becomeQueue(List<_Entry> entries) {
     _queue
       ..clear()
@@ -571,7 +603,28 @@ class PlayerService {
     _engineFailures = 0;
     _failedStarts = 0;
     if (index < 0 || index >= _queue.length) return;
-    await _startFirstPlayable(_candidates(index, wrap: _wraps));
+    final current = _state.index;
+    final ahead = _queuedAhead;
+    var start = index;
+    if (ahead > 0 && (index < current || index > current + ahead)) {
+      // A jump past the queued songs, or back: they still play next.
+      final target = _queue[index];
+      final waiting = _queue.sublist(current + 1, current + 1 + ahead);
+      _queue.removeWhere(waiting.contains);
+      _original.removeWhere(waiting.contains);
+      _insertAfter(target, waiting);
+      start = _queue.indexOf(target);
+      _emit(
+        _state.copyWith(
+          queue: _queueTracks(),
+          index: start,
+          position: Duration.zero,
+          buffered: Duration.zero,
+          duration: _durationOf(target.track),
+        ),
+      );
+    }
+    await _startFirstPlayable(_candidates(start, wrap: _wraps));
   }
 
   Future<void> removeAt(int index) => _locked(() => _removeAtNow(index));

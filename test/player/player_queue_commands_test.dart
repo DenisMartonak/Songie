@@ -115,7 +115,7 @@ void main() {
 
     test('clearQueued removes only them, shuffled or not', () async {
       for (final shuffle in [false, true]) {
-        await player.playQueue(ten.sublist(0, 4));
+        await player.playQueue(ten.sublist(0, 4), keepQueued: false);
         player.setShuffle(shuffle);
         await player.addToQueue([x, y]);
         final current = player.state.current;
@@ -160,9 +160,61 @@ void main() {
       ]);
     });
 
-    test('a new queue has none', () async {
-      await player.playQueue(ten);
+    test('they play next after another queue is started', () async {
+      for (final shuffle in [false, true]) {
+        player.setShuffle(shuffle);
+        await player.playQueue(ten.sublist(5, 8), startIndex: 1);
+        final s = player.state;
+        expect(s.current?.id, 't6');
+        expect(s.queuedAhead, 2);
+        expect(ids(s.queue.sublist(s.index + 1, s.index + 3)), ['x', 'y']);
+      }
+      player.setShuffle(false);
+      expect(ids(player.state.queue), ['t5', 't6', 'x', 'y', 't7']);
+    });
+
+    test('one already played does not come back', () async {
+      await player.next(); // x
+      await player.playQueue(ten.sublist(5, 7));
+      expect(ids(player.state.queue), ['t5', 'y', 't6']);
+    });
+
+    test('keepQueued false starts just the new queue', () async {
+      await player.playQueue(ten.sublist(5, 7), keepQueued: false);
+      expect(ids(player.state.queue), ['t5', 't6']);
       expect(player.state.queuedAhead, 0);
+    });
+
+    test(
+      'songs queued on an empty player play after what is started',
+      () async {
+        final fresh = PlayerService(FakeAudioBackend(), _Resolver());
+        addTearDown(fresh.dispose);
+        await fresh.addToQueue([x, y]);
+        await fresh.playQueue(ten.sublist(0, 2));
+        expect(ids(fresh.state.queue), ['t0', 'x', 'y', 't1']);
+        expect(fresh.state.queuedAhead, 2);
+      },
+    );
+
+    test('they play next after a jump past them or back', () async {
+      await player.playAt(4); // t2
+      expect(ids(player.state.queue), ['t0', 't1', 't2', 'x', 'y', 't3']);
+      expect(player.state.current?.id, 't2');
+      expect(player.state.queuedAhead, 2);
+      await player.playAt(0);
+      expect(ids(player.state.queue), ['t0', 'x', 'y', 't1', 't2', 't3']);
+      expect(player.state.queuedAhead, 2);
+      player.setShuffle(true);
+      player.setShuffle(false);
+      expect(ids(player.state.queue), ['t0', 'x', 'y', 't1', 't2', 't3']);
+    });
+
+    test('jumping to one of them keeps those after it', () async {
+      await player.playAt(2); // y
+      expect(player.state.current?.id, 'y');
+      expect(player.state.queuedAhead, 0);
+      expect(ids(player.state.queue), ['t0', 'x', 'y', 't1', 't2', 't3']);
     });
   });
 

@@ -483,7 +483,21 @@ class RemoteController {
       return Future.value();
     }
     final id = q[index].id;
-    _guess((s) => _startAt(s, index).copyWith(playing: true));
+    _guess((s) {
+      final n = s.queuedAhead;
+      if (n == 0 || (index >= s.index && index <= s.index + n)) {
+        return _startAt(s, index).copyWith(playing: true);
+      }
+      // As the host: a jump past the queued songs, or back, takes them along.
+      final from = s.index + 1;
+      final queue = [...s.queue]..removeRange(from, from + n);
+      final at = index < from ? index : index - n;
+      queue.insertAll(at + 1, s.queue.sublist(from, from + n));
+      return _startAt(
+        s.copyWith(queue: List.unmodifiable(queue)),
+        at,
+      ).copyWith(playing: true, queuedAhead: n);
+    });
     return _command(RemoteOp.playAt, {
       'index': r.offset + index,
       'track': id,
