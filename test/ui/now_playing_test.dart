@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter_test/flutter_test.dart';
@@ -434,6 +436,140 @@ void main() {
         tester.getTopLeft(find.byKey(const Key('queue.row.1'))).dy,
         lessThan(tester.getTopLeft(find.byKey(const Key('queue.row.2'))).dy),
       );
+    });
+
+    group('queued songs apart from the playlist (SON-47)', () {
+      final clear = find.byKey(const Key('queue.clear'));
+      double y(WidgetTester tester, String text) =>
+          tester.getTopLeft(find.text(text)).dy;
+
+      /// The playlist Mix (t1 playing, t2, t3) with q1 and q2 queued.
+      Future<void> playWithQueue(WidgetTester tester) async {
+        await playThree(tester);
+        // Written from the test clock and pumped along: from the real one it
+        // would wait on database work queued on the test clock.
+        Future<(String, Map<String, Track>)> seed() async {
+          await h.addTrack('q1', title: 'Queued one');
+          await h.addTrack('q2', title: 'Queued two');
+          final id = await h.addPlaylist('Mix', ['t1', 't2', 't3']);
+          final rows = await h.db.select(h.db.tracks).get();
+          return (id, {for (final t in rows) t.id: t});
+        }
+
+        (String, Map<String, Track>)? seeded;
+        unawaited(seed().then((v) => seeded = v));
+        for (var i = 0; i < 50 && seeded == null; i++) {
+          await flush(tester);
+        }
+        final (id, all) = seeded!;
+        await real(tester, () async {
+          await h.player.playQueue([
+            for (final t in ['t1', 't2', 't3']) all[t]!,
+          ], sourcePlaylistId: id);
+          await h.player.addToQueue([all['q1']!, all['q2']!]);
+        });
+        await settle(tester);
+        await openQueue(tester);
+      }
+
+      Future<void> dragHandle(WidgetTester tester, int row, double dy) async {
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byKey(Key('queue.handle.$row'))),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        for (var i = 0; i < 10; i++) {
+          await gesture.moveBy(Offset(0, dy / 10));
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        await gesture.up();
+        await settle(tester);
+      }
+
+      uiTest('two sections, the playlist named', (tester) async {
+        await pumpApp(tester, disableAnimations: true);
+        await playWithQueue(tester);
+        expect(queueIds(), ['t1', 'q1', 'q2', 't2', 't3']);
+        final order = [
+          for (final text in [
+            'Next in queue',
+            'Queued one',
+            'Queued two',
+            'Next from: Mix',
+            'Song two',
+            'Song three',
+          ])
+            y(tester, text),
+        ];
+        expect(order, [...order]..sort());
+      });
+
+      uiTest('without queued songs: one section, nothing to clear', (
+        tester,
+      ) async {
+        await pumpApp(tester, disableAnimations: true);
+        await playThree(tester);
+        await openQueue(tester);
+        expect(find.text('Next in queue'), findsNothing);
+        expect(clear, findsNothing);
+      });
+
+      uiTest('Clear queue leaves the playlist; Undo brings the songs back', (
+        tester,
+      ) async {
+        await pumpApp(tester, disableAnimations: true);
+        await playWithQueue(tester);
+        await tester.tap(clear);
+        await settle(tester);
+        expect(queueIds(), ['t1', 't2', 't3']);
+        expect(h.player.state.current?.id, 't1');
+        expect(h.player.state.playing, isTrue);
+        expect(find.text('Next in queue'), findsNothing);
+        expect(find.text('Next from: Mix'), findsOneWidget);
+
+        await tester.tap(find.text('Undo'));
+        await settle(tester);
+        expect(queueIds(), ['t1', 'q1', 'q2', 't2', 't3']);
+        expect(h.player.state.queuedAhead, 2);
+      });
+
+      uiTest('swiping a row of the second section removes that song', (
+        tester,
+      ) async {
+        await pumpApp(tester, disableAnimations: true);
+        await playWithQueue(tester);
+        await tester.drag(find.text('Song two'), const Offset(-600, 0));
+        await settle(tester);
+        expect(queueIds(), ['t1', 'q1', 'q2', 't3']);
+      });
+
+      uiTest('a queued song dragged below the label joins the playlist', (
+        tester,
+      ) async {
+        await pumpApp(tester, disableAnimations: true);
+        await playWithQueue(tester);
+        // Past the label, not past Song two.
+        await dragHandle(tester, 2, 36);
+        expect(queueIds(), ['t1', 'q1', 'q2', 't2', 't3']);
+        expect(h.player.state.queuedAhead, 1);
+        expect(
+          y(tester, 'Queued two'),
+          greaterThan(y(tester, 'Next from: Mix')),
+        );
+      });
+
+      uiTest('a playlist song dragged above the label joins the queue', (
+        tester,
+      ) async {
+        await pumpApp(tester, disableAnimations: true);
+        await playWithQueue(tester);
+        await dragHandle(
+          tester,
+          4,
+          y(tester, 'Queued one') - y(tester, 'Song three'),
+        );
+        expect(queueIds(), ['t1', 't3', 'q1', 'q2', 't2']);
+        expect(h.player.state.queuedAhead, 3);
+      });
     });
 
     uiTest('a position tick does not rebuild the list', (tester) async {

@@ -295,6 +295,27 @@ void main() {
       expect(r.player.state.current?.id, 'a');
     });
 
+    hostTest('queued songs: told, moved past the border and cleared', (r) {
+      r.playQueue(['a', 'b', 'c']);
+      r.command(RemoteOp.addNext, {
+        'ids': ['d', 'e'],
+      });
+      r.async.elapse(const Duration(milliseconds: 300));
+      expect(r.states.last.queuedAhead, 2);
+      r.command(RemoteOp.move, {
+        'from': 2,
+        'to': 2,
+        'track': 'e',
+        'queued': false,
+      }, r.player.queueEpoch);
+      r.async.elapse(const Duration(milliseconds: 300));
+      expect(r.states.last.queuedAhead, 1);
+      r.command(RemoteOp.clearQueued, {});
+      r.async.elapse(const Duration(milliseconds: 300));
+      expect(ids(r.player.state.queue), ['a', 'e', 'b', 'c']);
+      expect(r.states.last.queuedAhead, 0);
+    });
+
     hostTest('playTracks', (r) {
       r.playQueue(['e']);
       final before = r.player.queueEpoch;

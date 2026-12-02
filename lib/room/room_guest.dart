@@ -674,8 +674,9 @@ class RoomGuestView implements PlayerView, LocalHold {
   @override
   Future<void> removeAt(int i) => _atEntry(RoomOp.remove, i);
 
+  /// The host decides which of its queued songs it lands among.
   @override
-  Future<void> move(int from, int to) async {
+  Future<void> move(int from, int to, {bool? queued}) async {
     if (!_may(RoomOp.move)) return;
     final a = _guest._hostEntry(from);
     final b = _guest._hostEntry(to);
@@ -686,6 +687,10 @@ class RoomGuestView implements PlayerView, LocalHold {
       'videoId': a.$2,
     }, _guest._epoch);
   }
+
+  /// Never offered: a guest isn't told which songs the host queued.
+  @override
+  Future<void> clearQueued() async {}
 
   Future<void> _atEntry(RoomOp op, int i) async {
     if (!_may(op)) return;

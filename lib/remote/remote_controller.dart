@@ -267,9 +267,12 @@ class RemoteController {
           : Duration(milliseconds: s.durationMs!);
       final index = s.index < 0 ? -1 : s.index - s.offset;
       final notice = s.notice;
+      final at = index >= 0 && index < queue.length ? index : -1;
       _view = PlayerState(
         queue: List.unmodifiable(queue),
-        index: index >= 0 && index < queue.length ? index : -1,
+        index: at,
+        // No more than the window shows.
+        queuedAhead: at < 0 ? 0 : min(s.queuedAhead, queue.length - 1 - at),
         playing: s.playing,
         buffering: s.buffering,
         // Runs on from when the state arrived here, not from its `at_ms`:
@@ -396,6 +399,8 @@ class RemoteController {
   /// The view moved to window entry [i] from its start.
   static PlayerState _startAt(PlayerState s, int i) => s.copyWith(
     index: i,
+    // Those still after it, when it is one of the queued songs.
+    queuedAhead: i > s.index ? max(0, s.index + s.queuedAhead - i) : 0,
     position: Duration.zero,
     duration: _durationOf(s.queue[i]),
   );
@@ -500,6 +505,9 @@ class RemoteController {
         return s.copyWith(
           queue: List.unmodifiable(queue),
           index: index < current ? current - 1 : current,
+          queuedAhead: index > current && index <= current + s.queuedAhead
+              ? s.queuedAhead - 1
+              : s.queuedAhead,
         );
       }
       // The current one goes: the next takes its place (as on the host).
@@ -507,6 +515,7 @@ class RemoteController {
       return s.copyWith(
         queue: List.unmodifiable(queue),
         index: i,
+        queuedAhead: max(0, s.queuedAhead - 1),
         position: Duration.zero,
         duration: i < 0 ? null : _durationOf(queue[i]),
       );
@@ -517,8 +526,24 @@ class RemoteController {
     }, r.epoch);
   }
 
-  /// Moves window entry [from] to window position [to].
-  Future<void> move(int from, int to) {
+  /// Removes the songs queued on the host that wait after its current one.
+  Future<void> clearQueued() {
+    if (!_canCommand || _view.queuedAhead == 0) return Future.value();
+    _guess((s) {
+      final from = s.index + 1;
+      return s.copyWith(
+        queue: List.unmodifiable(
+          [...s.queue]..removeRange(from, from + s.queuedAhead),
+        ),
+        queuedAhead: 0,
+      );
+    });
+    return _command(RemoteOp.clearQueued);
+  }
+
+  /// Moves window entry [from] to window position [to]; [queued] as in
+  /// [PlayerService.move].
+  Future<void> move(int from, int to, {bool? queued}) {
     final r = _remote;
     final n = _view.queue.length;
     if (!_canCommand ||
@@ -535,15 +560,20 @@ class RemoteController {
       final order = [for (var i = 0; i < n; i++) i];
       queue.insert(to, queue.removeAt(from));
       order.insert(to, order.removeAt(from));
+      // Leaving or joining the queued songs changes how many there are.
+      final was = from > s.index && from <= s.index + s.queuedAhead;
+      final joins = queued ?? was;
       return s.copyWith(
         queue: List.unmodifiable(queue),
         index: s.index < 0 ? -1 : order.indexOf(s.index),
+        queuedAhead: s.queuedAhead + (joins ? 1 : 0) - (was ? 1 : 0),
       );
     });
     return _command(RemoteOp.move, {
       'from': r.offset + from,
       'to': r.offset + to,
       'track': id,
+      'queued': ?queued,
     }, r.epoch);
   }
 

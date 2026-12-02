@@ -97,6 +97,75 @@ void main() {
     });
   });
 
+  group('queued songs (SON-47)', () {
+    final z = track('z');
+    setUp(() async {
+      await player.playQueue(ten.sublist(0, 4));
+      await player.addToQueue([x, y]);
+    });
+
+    test('queuedAhead counts them down as they play', () async {
+      expect(ids(player.state.queue), ['t0', 'x', 'y', 't1', 't2', 't3']);
+      expect(player.state.queuedAhead, 2);
+      await player.next();
+      expect(player.state.queuedAhead, 1);
+      await player.next();
+      expect(player.state.queuedAhead, 0);
+    });
+
+    test('clearQueued removes only them, shuffled or not', () async {
+      for (final shuffle in [false, true]) {
+        await player.playQueue(ten.sublist(0, 4));
+        player.setShuffle(shuffle);
+        await player.addToQueue([x, y]);
+        final current = player.state.current;
+        await player.clearQueued();
+        expect(player.state.queuedAhead, 0);
+        expect(player.state.current, same(current));
+        expect(player.state.playing, isTrue);
+        player.setShuffle(false);
+        expect(ids(player.state.queue), ['t0', 't1', 't2', 't3']);
+      }
+    });
+
+    test('clearQueued with none queued changes nothing', () async {
+      await player.clearQueued();
+      final before = player.state;
+      await player.clearQueued();
+      expect(player.state, same(before));
+    });
+
+    test('a move at the border goes by queued, in place too', () async {
+      player.move(2, 2, queued: false);
+      expect(ids(player.state.queue), ['t0', 'x', 'y', 't1', 't2', 't3']);
+      expect(player.state.queuedAhead, 1);
+      player.move(2, 2, queued: true);
+      expect(player.state.queuedAhead, 2);
+    });
+
+    test('a move without queued keeps them one run', () async {
+      player.move(4, 2); // t2 between x and y
+      expect(ids(player.state.queue), ['t0', 'x', 't2', 'y', 't1', 't3']);
+      expect(player.state.queuedAhead, 3);
+      player.move(1, 5); // x to the end
+      expect(ids(player.state.queue), ['t0', 't2', 'y', 't1', 't3', 'x']);
+      expect(player.state.queuedAhead, 2);
+      await player.addToQueue([z]);
+      expect(ids(player.state.queue).sublist(0, 5), [
+        't0',
+        't2',
+        'y',
+        'z',
+        't1',
+      ]);
+    });
+
+    test('a new queue has none', () async {
+      await player.playQueue(ten);
+      expect(player.state.queuedAhead, 0);
+    });
+  });
+
   group('addToQueue', () {
     test('inserts right after the current song', () async {
       await player.playQueue(ten, startIndex: 3);

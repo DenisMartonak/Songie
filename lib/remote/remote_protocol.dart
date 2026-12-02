@@ -129,6 +129,7 @@ class RemoteState extends RemoteMessage {
     required this.volume,
     required this.repeat,
     this.notice,
+    this.queuedAhead = 0,
   });
 
   final String from;
@@ -149,6 +150,10 @@ class RemoteState extends RemoteMessage {
   final double volume;
   final RepeatMode repeat;
   final ({String title, String reason})? notice;
+
+  /// `PlayerState.queuedAhead`. Hosts before it (SON-47) leave it out, and
+  /// know neither [RemoteOp.clearQueued] nor a move's `queued`.
+  final int queuedAhead;
 
   @override
   String get event => 'state';
@@ -172,6 +177,7 @@ class RemoteState extends RemoteMessage {
     'notice': notice == null
         ? null
         : {'title': notice!.title, 'reason': notice!.reason},
+    if (queuedAhead > 0) 'queued_ahead': queuedAhead,
   };
 
   static RemoteState? _decode(Map<Object?, Object?> j) {
@@ -189,6 +195,7 @@ class RemoteState extends RemoteMessage {
     final volume = j['volume'];
     final repeat = _repeat(j['repeat']);
     final rawNotice = j['notice'];
+    final queuedAhead = j['queued_ahead'];
     ({String title, String reason})? notice;
     if (rawNotice != null) {
       if (rawNotice is! Map) return null;
@@ -227,6 +234,7 @@ class RemoteState extends RemoteMessage {
       volume: volume.toDouble(),
       repeat: repeat,
       notice: notice,
+      queuedAhead: queuedAhead is int && queuedAhead > 0 ? queuedAhead : 0,
     );
   }
 }
@@ -255,6 +263,7 @@ enum RemoteOp {
   playTracks,
   addNext,
   addToEnd,
+  clearQueued,
 }
 
 /// A controller's command to the device `to`.
@@ -348,7 +357,13 @@ class RemoteCommand extends RemoteMessage {
         final to = a['to'];
         final track = a['track'];
         if (from is! int || to is! int || track is! String) return null;
-        return {'from': from, 'to': to, 'track': track};
+        final queued = a['queued'];
+        return {
+          'from': from,
+          'to': to,
+          'track': track,
+          if (queued is bool) 'queued': queued,
+        };
       case RemoteOp.playTracks:
         final ids = _strings(a['ids']);
         final start = a['start'];
@@ -366,6 +381,7 @@ class RemoteCommand extends RemoteMessage {
       case RemoteOp.toggle:
       case RemoteOp.next:
       case RemoteOp.previous:
+      case RemoteOp.clearQueued:
         return const {};
     }
   }

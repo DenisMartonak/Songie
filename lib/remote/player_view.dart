@@ -27,7 +27,14 @@ abstract class PlayerView {
   /// Index into [state]`.queue`.
   Future<void> playAt(int i);
   Future<void> removeAt(int i);
-  Future<void> move(int from, int to);
+
+  /// [queued]: whether it lands among the songs the user queued or after
+  /// them (see [PlayerService.move]).
+  Future<void> move(int from, int to, {bool? queued});
+
+  /// Removes the songs the user queued ([PlayerState.queuedAhead]); the rest
+  /// of what was played stays.
+  Future<void> clearQueued();
 
   Future<void> playTracks(
     List<Track> tracks, {
@@ -87,7 +94,10 @@ class LocalPlayerView implements PlayerView {
   @override
   Future<void> removeAt(int i) => _player.removeAt(i);
   @override
-  Future<void> move(int from, int to) async => _player.move(from, to);
+  Future<void> move(int from, int to, {bool? queued}) async =>
+      _player.move(from, to, queued: queued);
+  @override
+  Future<void> clearQueued() => _player.clearQueued();
 
   @override
   Future<void> playTracks(
@@ -144,7 +154,10 @@ class RemotePlayerView implements PlayerView {
   @override
   Future<void> removeAt(int i) => _controller.removeAt(i);
   @override
-  Future<void> move(int from, int to) => _controller.move(from, to);
+  Future<void> move(int from, int to, {bool? queued}) =>
+      _controller.move(from, to, queued: queued);
+  @override
+  Future<void> clearQueued() => _controller.clearQueued();
 
   @override
   Future<void> playTracks(

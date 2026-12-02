@@ -71,6 +71,7 @@ RemoteState stateOf({
   double volume = 1,
   bool shuffle = false,
   RepeatMode repeat = RepeatMode.off,
+  int queuedAhead = 0,
 }) => RemoteState(
   from: from,
   epoch: epoch,
@@ -85,6 +86,7 @@ RemoteState stateOf({
   durationMs: durationMs,
   volume: volume,
   repeat: repeat,
+  queuedAhead: queuedAhead,
 );
 
 class Rig {
@@ -433,6 +435,65 @@ void main() {
     expect(r.commands[2].op, RemoteOp.move);
     expect(r.commands[2].args, {'from': 1000, 'to': 1004, 'track': 'w0'});
     expect(r.commands[2].epoch, 7);
+  });
+
+  group('queued songs (SON-47)', () {
+    void connect(Rig r, {int queuedAhead = 2}) => r.connect(
+      stateOf(
+        atMs: r.now(),
+        queue: ['a', 'b', 'c', 'd'],
+        queuedAhead: queuedAhead,
+      ),
+    );
+
+    ctlTest('next and playAt count them down', (r) {
+      connect(r);
+      expect(r.ctl.state.queuedAhead, 2);
+      r.ctl.next();
+      expect(r.ctl.state.queuedAhead, 1);
+      r.ctl.playAt(3);
+      expect(r.ctl.state.queuedAhead, 0);
+    });
+
+    ctlTest('removing one, or a song after them', (r) {
+      connect(r);
+      r.ctl.removeAt(3);
+      expect(r.ctl.state.queuedAhead, 2);
+      r.ctl.removeAt(1);
+      expect(r.ctl.state.queuedAhead, 1);
+    });
+
+    ctlTest('a move past the border', (r) {
+      connect(r);
+      r.ctl.move(2, 2, queued: false);
+      expect(r.ctl.state.queuedAhead, 1);
+      r.flush();
+      expect(r.commands.single.args, {
+        'from': 2,
+        'to': 2,
+        'track': 'c',
+        'queued': false,
+      });
+    });
+
+    ctlTest('clearing them', (r) {
+      connect(r);
+      r.ctl.clearQueued();
+      expect(r.ctl.state.queue.map((t) => t.id), ['a', 'd']);
+      expect(r.ctl.state.queuedAhead, 0);
+      r.flush();
+      expect(r.commands.single.op, RemoteOp.clearQueued);
+    });
+
+    ctlTest('no more than the window holds; none sends nothing', (r) {
+      connect(r, queuedAhead: 99);
+      expect(r.ctl.state.queuedAhead, 3);
+      r.host.send(stateOf(atMs: r.now()));
+      r.flush();
+      r.ctl.clearQueued();
+      r.flush();
+      expect(r.commands, isEmpty);
+    });
   });
 
   ctlTest('unknown ids show as Unknown song', (r) {

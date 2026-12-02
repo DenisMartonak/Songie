@@ -79,7 +79,10 @@ class _FakeView implements PlayerView {
   @override
   Future<void> removeAt(int i) => _log('removeAt($i)');
   @override
-  Future<void> move(int from, int to) => _log('move($from,$to)');
+  Future<void> move(int from, int to, {bool? queued}) =>
+      _log('move($from,$to)');
+  @override
+  Future<void> clearQueued() => _log('clearQueued');
   @override
   Future<void> playTracks(
     List<Track> tracks, {

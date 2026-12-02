@@ -30,6 +30,7 @@ class PlayerState {
   const PlayerState({
     this.queue = const [],
     this.addedBy = const [],
+    this.queuedAhead = 0,
     this.index = -1,
     this.playing = false,
     this.buffering = false,
@@ -49,6 +50,11 @@ class PlayerState {
   /// Who put each [queue] entry there (a user id; null: not said), in step
   /// with [queue]. Empty when nothing tags the queue.
   final List<String?> addedBy;
+
+  /// How many songs the user queued ([PlayerService.addToQueue]) wait right
+  /// after the current one, ahead of the rest of what was played. Always 0
+  /// for a room's guest, whose player only mirrors the host's order.
+  final int queuedAhead;
   final int index;
   final bool playing;
   final bool buffering;
@@ -98,6 +104,7 @@ class PlayerState {
   PlayerState copyWith({
     List<Track>? queue,
     List<String?>? addedBy,
+    int? queuedAhead,
     int? index,
     bool? playing,
     bool? buffering,
@@ -114,6 +121,7 @@ class PlayerState {
     return PlayerState(
       queue: queue ?? this.queue,
       addedBy: addedBy ?? this.addedBy,
+      queuedAhead: queuedAhead ?? this.queuedAhead,
       index: index ?? this.index,
       playing: playing ?? this.playing,
       buffering: buffering ?? this.buffering,
@@ -453,6 +461,19 @@ class PlayerService {
     return done;
   }
 
+  /// Removes the songs queued with [addToQueue] that wait right after the
+  /// current one ([PlayerState.queuedAhead]); the rest of what was played
+  /// stays. Playback is not touched.
+  Future<void> clearQueued() => _locked(() async {
+    final n = _queuedAhead;
+    if (n == 0) return;
+    final from = _state.index + 1;
+    final gone = _queue.sublist(from, from + n).toSet();
+    _queue.removeRange(from, from + n);
+    _original.removeWhere(gone.contains);
+    _queueEdited();
+  });
+
   /// Songs queued with [addToQueue] waiting right after the current one.
   int get _queuedAhead {
     var n = 0;
@@ -642,33 +663,42 @@ class PlayerService {
 
   /// Moves the track at [from] so it ends up at [to]. The current track keeps
   /// playing; only [PlayerState.index] follows it.
-  void move(int from, int to) {
+  ///
+  /// [queued] says whether it lands among the songs the user queued (see
+  /// [PlayerState.queuedAhead]) or after them, which the place alone does not
+  /// at the border between the two; without it the song stays what it was
+  /// there.
+  void move(int from, int to, {bool? queued}) {
     final n = _queue.length;
-    if (from < 0 || from >= n || to < 0 || to >= n || from == to) return;
-    _moveNow(from, to);
+    if (from < 0 || from >= n || to < 0 || to >= n) return;
+    if (from == to && queued == null) return;
+    _moveNow(from, to, queued);
   }
 
   /// [move], only if the queue is the one of [epoch] (a [stateEpoch]), holds
   /// [id] at [from] and [to] is in range. Synchronous, so the check and the
   /// edit see the same queue. Returns whether it moved (moving to the same
   /// place counts).
-  bool moveIf(int from, int to, String id, int epoch) {
+  bool moveIf(int from, int to, String id, int epoch, {bool? queued}) {
     if (!_holds(from, id, epoch) || to < 0 || to >= _queue.length) {
       return false;
     }
-    if (from != to) _moveNow(from, to);
+    if (from != to || queued != null) _moveNow(from, to, queued);
     return true;
   }
 
-  void _moveNow(int from, int to) {
+  void _moveNow(int from, int to, bool? queued) {
     final current = _currentEntry;
-    _queue.insert(to, _queue.removeAt(from));
-    _emit(
-      _state.copyWith(
-        queue: _queueTracks(),
-        index: current == null ? -1 : _queue.indexOf(current),
-      ),
-    );
+    final moved = _queue.removeAt(from);
+    _queue.insert(to, moved);
+    final index = current == null ? -1 : _queue.indexOf(current);
+    if (!identical(moved, current)) {
+      // The queued songs stay one run right after the current one.
+      final afterRun = to == index + 1 || (to > index && _queue[to - 1].queued);
+      final beforeRun = to + 1 < _queue.length && _queue[to + 1].queued;
+      moved.queued = afterRun && (beforeRun || (queued ?? moved.queued));
+    }
+    _emit(_state.copyWith(queue: _queueTracks(), index: index));
   }
 
   void setShuffle(bool on) {
@@ -750,7 +780,12 @@ class PlayerService {
         ]),
       );
     }
+    final indexMoved = s.index != _state.index;
+    final queueChanged = !identical(s.queue, _state.queue);
     _state = s;
+    if (queueChanged || indexMoved) {
+      s = _state = s.copyWith(queuedAhead: _queuedAhead);
+    }
     if (!_controller.isClosed) _controller.add(s);
   }
 

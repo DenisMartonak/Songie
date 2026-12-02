@@ -166,6 +166,7 @@ class RemoteHost {
     final expected = a.position + (advancing ? elapsed : Duration.zero);
     final jump = (b.position - expected).abs();
     return a.index != b.index ||
+        a.queuedAhead != b.queuedAhead ||
         a.playing != b.playing ||
         a.buffering != b.buffering ||
         a.duration != b.duration ||
@@ -245,6 +246,7 @@ class RemoteHost {
       notice: notice == null
           ? null
           : (title: notice.trackTitle, reason: notice.reason),
+      queuedAhead: s.queuedAhead,
     );
   }
 
@@ -320,7 +322,10 @@ class RemoteHost {
           a['to']! as int,
           a['track']! as String,
           epoch,
+          queued: a['queued'] as bool?,
         );
+      case RemoteOp.clearQueued:
+        await p.clearQueued();
       case RemoteOp.playTracks:
         await _playTracks(
           a['ids']! as List<String>,

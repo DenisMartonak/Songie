@@ -5,6 +5,8 @@ import '../../data/database.dart';
 import '../../providers.dart';
 import '../../remote/remote_controller.dart' show kRemoteUnknownSource;
 import '../../theme/app_theme.dart';
+import '../island/island_controller.dart';
+import '../island/island_host.dart';
 import '../motion/equalizer_bars.dart';
 import '../motion/pressable.dart';
 import '../../room/room_protocol.dart' show RoomRole;
@@ -14,11 +16,13 @@ import '../widgets/artwork.dart';
 import '../widgets/song_menu.dart';
 import '../widgets/favorite_star.dart';
 
-/// What plays next: the playing song at the top, then the songs after it as
-/// a reorderable list. Drag a handle to move a song (the row lifts with a
-/// shadow), swipe a row away to remove it, tap one to play it, long-press or
-/// right-click one for the song menu. The playing row shows [EqualizerBars].
-/// Songs that already played are not shown.
+/// What plays next: the playing song at the top, then the songs the user
+/// queued ("Next in queue", with Clear queue), then the rest of what was
+/// played ("Next from" its playlist). Both are one reorderable list, so a
+/// song can be dragged from one to the other. Drag a handle to move a song
+/// (the row lifts with a shadow), swipe a row away to remove it, tap one to
+/// play it, long-press or right-click one for the song menu. The playing row
+/// shows [EqualizerBars]. Songs that already played are not shown.
 class NowPlayingQueue extends ConsumerWidget {
   const NowPlayingQueue({super.key});
 
@@ -60,6 +64,40 @@ class NowPlayingQueue extends ConsumerWidget {
     // Upcoming rows start after the playing one; row i is queue[first + i].
     final first = playingIndex < 0 ? 0 : playingIndex + 1;
     final upcoming = queue.length - first;
+    final queued = ref
+        .watch(playerViewStateProvider.select((s) => s.value?.queuedAhead ?? 0))
+        .clamp(0, upcoming);
+    final sourceId = ref.watch(
+      playerViewStateProvider.select((s) => s.value?.sourcePlaylistId),
+    );
+    final source = sourceId == null
+        ? null
+        : ref.watch(
+            playlistsProvider.select(
+              (lists) =>
+                  lists.value?.where((p) => p.id == sourceId).firstOrNull?.name,
+            ),
+          );
+    final restLabel = source == null ? 'Next up' : 'Next from: $source';
+    // With songs in both sections, the second one's label is an item of the
+    // list (at [queued]); it can't be dragged, but songs can go past it.
+    final split = queued > 0 && queued < upcoming;
+    int queueIndex(int item) =>
+        first + (split && item > queued ? item - 1 : item);
+    void reorder(int from, int to) {
+      if (!split) {
+        player.move(queueIndex(from), first + to);
+        return;
+      }
+      // Where the label is once the dragged row is out of the list.
+      final label = from < queued ? queued - 1 : queued;
+      final joins = to <= label;
+      player.move(
+        queueIndex(from),
+        first + (joins ? to : to - 1),
+        queued: joins,
+      );
+    }
 
     return CustomScrollView(
       slivers: [
@@ -78,14 +116,37 @@ class NowPlayingQueue extends ConsumerWidget {
           ),
         ],
         if (upcoming > 0) ...[
-          const SliverToBoxAdapter(child: _SectionLabel('Next up')),
+          SliverToBoxAdapter(
+            child: queued > 0
+                ? _SectionLabel(
+                    'Next in queue',
+                    action: edit
+                        ? TextButton(
+                            key: const Key('queue.clear'),
+                            onPressed: () => _clear(
+                              context,
+                              ref,
+                              queue.sublist(first, first + queued),
+                            ),
+                            child: const Text('Clear queue'),
+                          )
+                        : null,
+                  )
+                : _SectionLabel(restLabel),
+          ),
           SliverReorderableList(
-            itemCount: upcoming,
-            onReorderItem: (from, to) => player.move(first + from, first + to),
+            itemCount: upcoming + (split ? 1 : 0),
+            onReorderItem: reorder,
             proxyDecorator: (child, _, animation) =>
                 _LiftedRow(animation: animation, child: child),
             itemBuilder: (context, i) {
-              final q = first + i;
+              if (split && i == queued) {
+                return _SectionLabel(
+                  restLabel,
+                  key: const ValueKey('queue.rest'),
+                );
+              }
+              final q = queueIndex(i);
               return Dismissible(
                 key: keys[q],
                 direction: edit
@@ -117,6 +178,20 @@ class NowPlayingQueue extends ConsumerWidget {
     );
   }
 
+  /// Clears the songs the user queued ([queued]), with Undo.
+  static void _clear(BuildContext context, WidgetRef ref, List<Track> queued) {
+    final player = ref.read(playerViewProvider);
+    player.clearQueued();
+    Islands.of(context).show(
+      'Queue cleared',
+      kind: IslandKind.success,
+      action: IslandAction(
+        label: 'Undo',
+        onPressed: () => player.addNext(queued),
+      ),
+    );
+  }
+
   /// The song menu of a row; none for a song this device doesn't have.
   static SongMenuOpeners? _menu(
     BuildContext context,
@@ -140,22 +215,34 @@ class NowPlayingQueue extends ConsumerWidget {
 }
 
 class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
+  const _SectionLabel(this.text, {this.action, super.key});
 
   final String text;
+
+  /// At the end of the line (Clear queue).
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<SongiesColors>()!;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 4),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: colors.mutedText,
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
-        ),
+      padding: EdgeInsets.fromLTRB(24, 12, action == null ? 24 : 12, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.mutedText,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          ?action,
+        ],
       ),
     );
   }

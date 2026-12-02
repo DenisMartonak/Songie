@@ -231,4 +231,39 @@ void main() {
       );
     });
   });
+
+  test('queued songs (SON-47) are optional on the wire', () {
+    const state = RemoteState(
+      from: 'a',
+      epoch: 1,
+      offset: 0,
+      index: 0,
+      queue: ['x', 'y'],
+      playing: true,
+      buffering: false,
+      shuffle: false,
+      positionMs: 0,
+      atMs: 0,
+      durationMs: null,
+      volume: 1,
+      repeat: RepeatMode.off,
+      queuedAhead: 1,
+    );
+    RemoteState back(Map<String, Object?> json) =>
+        RemoteMessage.decode('state', json)! as RemoteState;
+    expect(back(state.toJson()).queuedAhead, 1);
+    // A host before it.
+    expect(back(state.toJson()..remove('queued_ahead')).queuedAhead, 0);
+    expect(back(state.toJson()..['queued_ahead'] = 'x').queuedAhead, 0);
+
+    final move = cmd(RemoteOp.move, {
+      'from': 1,
+      'to': 1,
+      'track': 't',
+      'queued': false,
+    }, 4);
+    final decoded =
+        RemoteMessage.decode('command', move.toJson())! as RemoteCommand;
+    expect(decoded.args['queued'], isFalse);
+  });
 }
