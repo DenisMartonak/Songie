@@ -63,6 +63,7 @@ import 'player/audio_session_binding.dart';
 import 'player/composite_track_resolver.dart';
 import 'player/just_audio_backend.dart';
 import 'player/media_controls.dart';
+import 'player/media_library.dart';
 import 'player/player_inputs.dart';
 import 'player/player_service.dart';
 import 'player/volume_memory.dart';
@@ -391,6 +392,7 @@ Future<ProviderContainer> runSongies({
       player,
       artCache,
       inputs: inputs,
+      library: RepositoryMediaLibrary(library, history),
     );
     controls.openNowPlayingRequests.listen((_) => openNowPlaying(router));
   } catch (e, s) {

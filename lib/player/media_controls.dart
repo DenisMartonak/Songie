@@ -6,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:songies/core/log.dart';
 import 'package:songies/library/art_cache.dart';
 import 'package:songies/player/audio_handler.dart';
+import 'package:songies/player/media_library.dart';
 import 'package:songies/player/player_inputs.dart';
 import 'package:songies/player/player_service.dart';
 import 'package:songies/player/smtc_binding.dart';
@@ -17,14 +18,21 @@ abstract class MediaControlsBinding {
   /// Picks the implementation for the current platform. On a platform without
   /// system media controls the binding does nothing.
   /// The buttons go through [inputs] (to the room while this device is a
-  /// guest); straight to [player] without it.
+  /// guest); straight to [player] without it. On Android, [library] is what
+  /// a watch's media controller can browse (SON-24).
   static Future<MediaControlsBinding> create(
     PlayerService player,
     ArtCache art, {
     PlayerInputs? inputs,
+    MediaLibrary? library,
   }) async {
     if (Platform.isAndroid || Platform.isLinux) {
-      return _AudioServiceBinding.start(player, art, inputs);
+      return _AudioServiceBinding.start(
+        player,
+        art,
+        inputs,
+        Platform.isAndroid ? library : null,
+      );
     }
     if (Platform.isWindows) {
       return SmtcBinding.start(player, art, inputs: inputs);
@@ -64,6 +72,7 @@ class _AudioServiceBinding implements MediaControlsBinding {
     PlayerService player,
     ArtCache art,
     PlayerInputs? inputs,
+    MediaLibrary? library,
   ) async {
     final handler = await AudioService.init(
       // MPRIS shows the last published position as-is, so Linux must keep
@@ -73,6 +82,7 @@ class _AudioServiceBinding implements MediaControlsBinding {
         art,
         publishProgress: Platform.isLinux,
         inputs: inputs,
+        library: library,
       ),
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'com.songies.playback',

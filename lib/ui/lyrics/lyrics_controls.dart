@@ -64,10 +64,12 @@ class LyricsControls extends ConsumerWidget {
       var next = offset + lyricsOffsetStep * steps;
       if (next > lyricsOffsetLimit) next = lyricsOffsetLimit;
       if (next < -lyricsOffsetLimit) next = -lyricsOffsetLimit;
-      ref.read(settingsRepositoryProvider).setString(
-        '$kLyricsOffsetPrefix$trackId',
-        next == Duration.zero ? null : '${next.inMilliseconds}',
-      );
+      ref
+          .read(settingsRepositoryProvider)
+          .setString(
+            '$kLyricsOffsetPrefix$trackId',
+            next == Duration.zero ? null : '${next.inMilliseconds}',
+          );
     }
 
     final label = TextStyle(
