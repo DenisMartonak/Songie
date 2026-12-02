@@ -100,6 +100,8 @@ class RoomHost {
   Future<void> start() async {
     if (_running) return;
     _running = true;
+    // Guests follow at the speed songs were recorded at.
+    unawaited(_player.setSpeed(1));
     final s = _player.state;
     _last = s;
     _lastAtMs = _nowMs();

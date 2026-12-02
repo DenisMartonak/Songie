@@ -26,6 +26,23 @@ RemoteState state({
   notice: notice,
 );
 
+RemoteState stateWithSpeed(double speed) => RemoteState(
+  from: 'a',
+  epoch: 1,
+  offset: 0,
+  index: 0,
+  queue: const ['x'],
+  playing: true,
+  buffering: false,
+  shuffle: false,
+  positionMs: 0,
+  atMs: 0,
+  durationMs: null,
+  volume: 1,
+  repeat: RepeatMode.off,
+  speed: speed,
+);
+
 RemoteCommand cmd(
   RemoteOp op, [
   Map<String, Object?> args = const {},
@@ -230,6 +247,16 @@ void main() {
         isNull,
       );
     });
+  });
+
+  test('the speed (SON-8) is optional on the wire', () {
+    final json = stateWithSpeed(1.5).toJson();
+    double? back(Map<String, Object?> j) =>
+        (RemoteMessage.decode('state', j) as RemoteState?)?.speed;
+    expect(back(json), 1.5);
+    expect(back({...json}..remove('speed')), 1);
+    expect(back({...json, 'speed': 0}), 1);
+    expect(back({...json, 'speed': 'fast'}), 1);
   });
 
   test('queued songs (SON-47) are optional on the wire', () {

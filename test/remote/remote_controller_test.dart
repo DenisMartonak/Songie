@@ -72,6 +72,7 @@ RemoteState stateOf({
   bool shuffle = false,
   RepeatMode repeat = RepeatMode.off,
   int queuedAhead = 0,
+  double speed = 1,
 }) => RemoteState(
   from: from,
   epoch: epoch,
@@ -87,6 +88,7 @@ RemoteState stateOf({
   volume: volume,
   repeat: repeat,
   queuedAhead: queuedAhead,
+  speed: speed,
 );
 
 class Rig {
@@ -435,6 +437,13 @@ void main() {
     expect(r.commands[2].op, RemoteOp.move);
     expect(r.commands[2].args, {'from': 1000, 'to': 1004, 'track': 'w0'});
     expect(r.commands[2].epoch, 7);
+  });
+
+  ctlTest("the position runs on at the host's speed (SON-8)", (r) {
+    r.connect(stateOf(atMs: r.now(), positionMs: 10000, speed: 1.5));
+    final before = r.ctl.state.position;
+    r.async.elapse(const Duration(seconds: 2));
+    expect((r.ctl.state.position - before).inMilliseconds, closeTo(3000, 50));
   });
 
   group('queued songs (SON-47)', () {

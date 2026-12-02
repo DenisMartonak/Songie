@@ -40,6 +40,7 @@ class PlayerState {
     this.shuffle = false,
     this.repeat = RepeatMode.off,
     this.volume = 1.0,
+    this.speed = 1.0,
     this.sourcePlaylistId,
     this.error,
     this.notice,
@@ -68,6 +69,9 @@ class PlayerState {
 
   /// Output gain 0..1; not persisted.
   final double volume;
+
+  /// How fast songs play (1.0: as recorded); not persisted.
+  final double speed;
   final String? sourcePlaylistId;
   final String? error;
 
@@ -114,6 +118,7 @@ class PlayerState {
     bool? shuffle,
     RepeatMode? repeat,
     double? volume,
+    double? speed,
     Object? sourcePlaylistId = _keep,
     Object? error = _keep,
     Object? notice = _keep,
@@ -133,6 +138,7 @@ class PlayerState {
       shuffle: shuffle ?? this.shuffle,
       repeat: repeat ?? this.repeat,
       volume: volume ?? this.volume,
+      speed: speed ?? this.speed,
       sourcePlaylistId: identical(sourcePlaylistId, _keep)
           ? this.sourcePlaylistId
           : sourcePlaylistId as String?,
@@ -589,6 +595,20 @@ class PlayerService {
     final v = volume.clamp(0.0, 1.0);
     await _backend.setVolume(v);
     _emit(_state.copyWith(volume: v));
+  });
+
+  static const double minSpeed = 0.5;
+  static const double maxSpeed = 2;
+
+  /// Sets how fast songs play, clamped to [minSpeed]..[maxSpeed] (NaN is
+  /// ignored). A Listen together room plays at 1.0 only: its host and guests
+  /// set that as they start.
+  Future<void> setSpeed(double speed) => _locked(() async {
+    if (speed.isNaN) return;
+    final s = speed.clamp(minSpeed, maxSpeed);
+    if (s == _state.speed) return;
+    await _backend.setSpeed(s);
+    _emit(_state.copyWith(speed: s));
   });
 
   Future<void> playAt(int index) => _locked(() => _playAtNow(index));

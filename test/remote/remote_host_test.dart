@@ -295,6 +295,26 @@ void main() {
       expect(r.player.state.current?.id, 'a');
     });
 
+    hostTest('the speed is told, and playing at it is no seek (SON-8)', (r) {
+      r.playQueue(['a', 'b']);
+      r.player.setSpeed(2);
+      r.async.elapse(const Duration(milliseconds: 300));
+      expect(r.states.last.speed, 2);
+      r.backend.setPosition(const Duration(seconds: 10));
+      r.async.elapse(const Duration(milliseconds: 300));
+      r.backend.setPosition(const Duration(milliseconds: 10600));
+      r.async.flushMicrotasks();
+      final sent = r.states.length;
+      // 500 ms of playing moves it by a second.
+      for (var i = 1; i <= 6; i++) {
+        r.async.elapse(const Duration(milliseconds: 500));
+        r.backend.setPosition(Duration(milliseconds: 10600 + 1000 * i));
+        r.async.flushMicrotasks();
+      }
+      r.async.elapse(const Duration(milliseconds: 300));
+      expect(r.states.length, sent);
+    });
+
     hostTest('queued songs: told, moved past the border and cleared', (r) {
       r.playQueue(['a', 'b', 'c']);
       r.command(RemoteOp.addNext, {

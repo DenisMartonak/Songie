@@ -528,6 +528,13 @@ void main() {
     });
   });
 
+  test('the session tells the speed (SON-8)', () async {
+    await player.playQueue([a]);
+    await player.setSpeed(1.25);
+    await settle();
+    expect(handler.playbackState.value.speed, 1.25);
+  });
+
   group('browsing (SON-24)', () {
     late _Library library;
     late SongiesAudioHandler browser;

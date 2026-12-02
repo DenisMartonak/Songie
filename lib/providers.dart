@@ -417,27 +417,72 @@ final ytDlpRunnerProvider = Provider<YtDlpRunner>(
 /// The engine's equalizer; none until `main.dart` wires the real one.
 final equalizerProvider = Provider<Equalizer>((ref) => const NoEqualizer());
 
-/// The chosen equalizer preset; picking one stores and applies it.
-final eqPresetProvider = NotifierProvider<EqPresetNotifier, EqPreset>(
-  EqPresetNotifier.new,
-);
+/// The equalizer on this device: what is stored, and as the user changes it.
+final eqProvider = NotifierProvider<EqNotifier, EqSettings>(EqNotifier.new);
 
-/// The stored preset name; no value (Off) where there is no settings store.
-final _storedEqPresetProvider = StreamProvider<String?>(
-  (ref) => ref.watch(settingsRepositoryProvider).watchString(kEqPreset),
-);
+/// The stored equalizer settings; none where there is no settings store.
+final _storedEqProvider = StreamProvider<EqSettings>((ref) {
+  final settings = ref.watch(settingsRepositoryProvider);
+  return settings
+      .watchString(kEqSettings)
+      .asyncMap(
+        (current) async => eqSettingsFrom(
+          current: current,
+          old: current == null ? await settings.getString(kEqPreset) : null,
+        ),
+      );
+});
 
-class EqPresetNotifier extends Notifier<EqPreset> {
+class EqNotifier extends Notifier<EqSettings> {
   @override
-  EqPreset build() =>
-      eqPresetFromName(ref.watch(_storedEqPresetProvider).value);
+  EqSettings build() => ref.watch(_storedEqProvider).value ?? EqSettings.off;
 
-  Future<void> select(EqPreset p) async {
-    state = p;
-    await ref.read(settingsRepositoryProvider).setString(kEqPreset, p.name);
-    await ref.read(equalizerProvider).apply(p);
+  Future<void>? _applying;
+
+  Future<void> setOn(bool on) => _set(state.copyWith(on: on));
+
+  /// Sets every band (a preset), and switches the equalizer on.
+  Future<void> setGains(List<double> gains) =>
+      _set(EqSettings(on: true, gains: gains));
+
+  /// Moves one band, heard at once, and switches the equalizer on; [store]
+  /// keeps it (once the slider is let go).
+  Future<void> setBand(int band, double db, {required bool store}) => _set(
+    EqSettings(on: true, gains: [...state.gains]..[band] = db),
+    store: store,
+  );
+
+  Future<void> _set(EqSettings s, {bool store = true}) async {
+    state = s;
+    unawaited(_apply());
+    if (!store) return;
+    await ref
+        .read(settingsRepositoryProvider)
+        .setString(kEqSettings, s.toJson());
+  }
+
+  /// One change at a time goes to the engine; those made meanwhile (a slider
+  /// being dragged) are skipped but the last.
+  Future<void> _apply() async {
+    if (_applying != null) return;
+    final equalizer = ref.read(equalizerProvider);
+    EqSettings? applied;
+    while (applied != state) {
+      applied = state;
+      await (_applying = equalizer.apply(applied));
+      if (!ref.mounted) return;
+    }
+    _applying = null;
   }
 }
+
+/// The presets the user saved, oldest first.
+final myEqPresetsProvider = StreamProvider<List<MyEqPreset>>(
+  (ref) => ref
+      .watch(settingsRepositoryProvider)
+      .watchString(kMyEqPresets)
+      .map(decodeMyEqPresets),
+);
 
 /// Stars and un-stars songs (the built-in Favorites playlist).
 final favoritesRepositoryProvider = Provider<FavoritesRepository>(

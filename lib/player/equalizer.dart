@@ -7,18 +7,13 @@ import 'package:media_kit/media_kit.dart';
 import '../core/log.dart';
 import 'eq_presets.dart';
 
-/// Shapes the sound with a preset, on whichever engine plays it.
+/// Shapes the sound, on whichever engine plays it.
 abstract class Equalizer {
-  /// False once this engine turned out not to have an equalizer (Windows'
-  /// minimal libmpv may lack the filter).
-  Future<bool> get available;
+  /// Whether this platform has an equalizer.
+  bool get available;
 
-  /// What [available] knows so far, without waiting: null until the engine
-  /// was tried.
-  bool? get knownAvailable;
-
-  /// Applies [preset] now and to every player made later.
-  Future<void> apply(EqPreset preset);
+  /// Applies [settings] now and to every player made later.
+  Future<void> apply(EqSettings settings);
 }
 
 /// mpv as [MpvEqualizerControl] uses it; faked in tests.
@@ -31,77 +26,73 @@ abstract class MpvCommands {
 
 const _label = 'songieseq';
 
-/// mpv's audio filter for [preset]: one octave-wide peaking equalizer per
-/// band of [kEqBandsHz] and a volume stage for the preamp, each named so a
-/// gain can also be changed in the playing chain. mpv rebuilds the chain
-/// from this option for every file, so the option itself carries the gains.
-String mpvEqFilter(EqPreset preset) {
+/// mpv's audio filter for [gains]: one octave-wide peaking equalizer per band
+/// of [kEqBandsHz] and a last one for the preamp, so wide (30 octaves) that it
+/// is the same gain at every frequency. Each is named so a gain can also be
+/// changed in the playing chain. mpv rebuilds the chain from this option for
+/// every file, so the option itself carries the gains.
+///
+/// Windows' libmpv (media_kit's audio build) has no other FFmpeg filter than
+/// `equalizer`: neither `volume` (with it no song plays at all) nor
+/// `aresample`, so mpv's own `format` converts the samples first (FLAC and
+/// WAV need it). Checked by playing files through that DLL (SON-8).
+String mpvEqFilter(List<double> gains) {
   final stages = [
     for (var i = 0; i < kEqBandsHz.length; i++)
       'equalizer@b$i=f=${kEqBandsHz[i]}:t=o:w=1:'
-          'g=${preset.gains[i].toStringAsFixed(1)}',
-    'volume@pre=volume=${eqPreampDb(preset).toStringAsFixed(1)}dB',
+          'g=${gains[i].toStringAsFixed(1)}',
+    'equalizer@pre=f=1000:t=o:w=30:g=${eqPreampDb(gains).toStringAsFixed(1)}',
   ];
-  return '@$_label:lavfi=[${stages.join(',')}]';
+  return 'format=format=floatp,@$_label:lavfi=[${stages.join(',')}]';
 }
 
 /// The desktop equalizer. Every mpv player's `af` option holds the current
-/// preset (so the next file and a rebuilt player get it); a change while a
-/// song plays is also sent to the playing chain with `af-command`s. Off is
-/// every gain at 0 dB.
-///
-/// mpv reports neither a missing filter nor a failed command, so this can't
-/// tell whether the engine has an equalizer: it is only used where the
-/// filter is known to exist (see `main.dart`).
+/// gains (so the next file and a rebuilt player get them, and mpv swaps the
+/// playing chain without a gap); with [liveCommands] a change while a song
+/// plays is first sent to the playing chain with `af-command`s, which Windows'
+/// older mpv doesn't take for one named stage. Off is every gain at 0 dB.
 class MpvEqualizerControl implements Equalizer {
-  MpvEqualizerControl({required this._mpv}) {
+  MpvEqualizerControl({required this._mpv, this.liveCommands = true}) {
     _mpv.onPlayerCreated = (p) => unawaited(_setFilter(p));
   }
 
   final MpvCommands _mpv;
-  EqPreset _preset = EqPreset.off;
+  final bool liveCommands;
+  List<double> _gains = kEqFlat;
 
   @override
-  Future<bool> get available async => true;
+  bool get available => true;
 
   @override
-  bool? get knownAvailable => true;
-
-  @override
-  Future<void> apply(EqPreset preset) async {
-    _preset = preset;
+  Future<void> apply(EqSettings settings) async {
+    _gains = settings.effective;
     for (final p in _mpv.players.toList()) {
-      await _sendToPlaying(p, preset);
+      if (liveCommands) await _sendToPlaying(p, _gains);
       await _setFilter(p);
     }
   }
 
   Future<void> _setFilter(Object player) async {
     try {
-      await _mpv.setFilter(player, mpvEqFilter(_preset));
+      await _mpv.setFilter(player, mpvEqFilter(_gains));
     } catch (e) {
       AppLog.w('Equalizer: could not set the filter ($e)');
     }
   }
 
-  Future<void> _sendToPlaying(Object player, EqPreset preset) async {
+  Future<void> _sendToPlaying(Object player, List<double> gains) async {
+    Future<void> gain(String stage, double db) => _mpv.command(player, [
+      'af-command',
+      _label,
+      'g',
+      db.toStringAsFixed(1),
+      'equalizer@$stage',
+    ]);
     try {
       for (var i = 0; i < kEqBandsHz.length; i++) {
-        await _mpv.command(player, [
-          'af-command',
-          _label,
-          'g',
-          preset.gains[i].toStringAsFixed(1),
-          'equalizer@b$i',
-        ]);
+        await gain('b$i', gains[i]);
       }
-      await _mpv.command(player, [
-        'af-command',
-        _label,
-        'volume',
-        '${eqPreampDb(preset).toStringAsFixed(1)}dB',
-        'volume@pre',
-      ]);
+      await gain('pre', eqPreampDb(gains));
     } catch (e) {
       AppLog.w('Equalizer: mpv refused a gain change ($e)');
     }
@@ -135,42 +126,43 @@ abstract class AndroidEqualizerPort {
 }
 
 /// The Android equalizer: the system's own bands, each given the nearest
-/// preset band's gain with the preamp folded in. Off disables the effect.
+/// band's gain with the preamp folded in. Off disables the effect.
 class AndroidEqualizerControl implements Equalizer {
   AndroidEqualizerControl(this._port);
 
   final AndroidEqualizerPort _port;
+  int _applied = 0;
 
   @override
-  Future<bool> get available async => true;
+  bool get available => true;
 
   @override
-  bool? get knownAvailable => true;
-
-  @override
-  Future<void> apply(EqPreset preset) async {
+  Future<void> apply(EqSettings settings) async {
+    final latest = ++_applied;
     try {
       // Recorded at once and sent when the player starts; the bands are only
       // known once a song has loaded, so their gains follow in the
       // background (just_audio replays them whenever the player restarts).
-      await _port.setEnabled(preset != EqPreset.off);
+      await _port.setEnabled(settings.on);
     } catch (e) {
       AppLog.w('Equalizer: the system equalizer refused a change ($e)');
     }
-    if (preset != EqPreset.off) unawaited(_setGains(preset));
+    if (settings.on) unawaited(_setGains(settings.gains, latest));
   }
 
-  Future<void> _setGains(EqPreset preset) async {
+  Future<void> _setGains(List<double> wanted, int latest) async {
     try {
       final b = await _port.bands();
-      final pre = eqPreampDb(preset);
+      final pre = eqPreampDb(wanted);
       final gains = mapGains(
-        preset,
+        wanted,
         b.centersHz,
         minDb: b.minDb - pre,
         maxDb: b.maxDb - pre,
       );
       for (var i = 0; i < gains.length; i++) {
+        // A newer change (a band being dragged) sets its own.
+        if (latest != _applied) return;
         await _port.setBandGain(i, (gains[i] + pre).clamp(b.minDb, b.maxDb));
       }
     } catch (e) {
@@ -208,26 +200,14 @@ class NoEqualizer implements Equalizer {
   const NoEqualizer();
 
   @override
-  Future<bool> get available async => false;
+  bool get available => false;
 
   @override
-  bool? get knownAvailable => false;
-
-  @override
-  Future<void> apply(EqPreset preset) async {}
+  Future<void> apply(EqSettings settings) async {}
 }
 
-/// Applies the preset stored on this device (Off when none).
-Future<void> applyStoredEqPreset({
-  required Future<String?> Function() read,
-  required Future<void> Function(EqPreset p) apply,
-}) async => apply(eqPresetFromName(await read()));
-
 /// The equalizer for this platform: Android's system effect ([androidEq],
-/// which must be in the player's pipeline), mpv's filter on Linux, and none
-/// on Windows for now. Windows' bundled libmpv may lack the filter, and mpv
-/// can't report that: with the filter installed and missing, every song
-/// would play silent. Enable it there once a Windows run shows it works.
+/// which must be in the player's pipeline), or mpv's filter on desktop.
 Equalizer equalizerFor({
   required bool android,
   required bool windows,
@@ -237,6 +217,5 @@ Equalizer equalizerFor({
   if (android && androidEq != null) {
     return AndroidEqualizerControl(JustAudioEqualizerPort(androidEq));
   }
-  if (windows) return const NoEqualizer();
-  return MpvEqualizerControl(mpv: mpv());
+  return MpvEqualizerControl(mpv: mpv(), liveCommands: !windows);
 }

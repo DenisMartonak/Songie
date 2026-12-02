@@ -80,8 +80,15 @@ const kUpdateNotifyAsked = 'update_notify_asked';
 /// each device keeps its own.
 const kVolume = 'volume';
 
-/// The equalizer preset (an `EqPreset` name). Device-local, Off by default.
+/// The equalizer preset (an `EqPreset` name, or "off") as builds before SON-8
+/// stored it; read while there is no [kEqSettings].
 const kEqPreset = 'eq_preset';
+
+/// The equalizer's switch and bands (`EqSettings` as JSON). Device-local.
+const kEqSettings = 'eq_settings';
+
+/// The equalizer presets the user saved, as JSON. Device-local.
+const kMyEqPresets = 'eq_my_presets';
 
 /// Show the playing song on Discord (desktop only). Device-local, off by
 /// default.

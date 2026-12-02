@@ -27,12 +27,12 @@ void main() {
   test('a preset enables the system equalizer with mapped gains', () async {
     final port = FakePort();
     final eq = AndroidEqualizerControl(port);
-    await eq.apply(EqPreset.bassBoost);
+    await eq.apply(EqSettings(on: true, gains: EqPreset.bassBoost.gains));
     await pumpEventQueue(); // the band gains follow in the background
     expect(port.enabled, isTrue);
     // mapGains [5, 2, 0, 0, 0] plus the preamp (-3 dB) folded in.
     expect(port.gains, {0: 2.0, 1: -1.0, 2: -3.0, 3: -3.0, 4: -3.0});
-    expect(await eq.available, isTrue);
+    expect(eq.available, isTrue);
   });
 
   test(
@@ -40,7 +40,7 @@ void main() {
     () async {
       final port = SlowPort();
       await AndroidEqualizerControl(port)
-          .apply(EqPreset.rock)
+          .apply(EqSettings(on: true, gains: EqPreset.rock.gains))
           .timeout(const Duration(seconds: 1));
       expect(port.enabled, isTrue);
     },
@@ -49,19 +49,38 @@ void main() {
   test('Off disables it', () async {
     final port = FakePort();
     final eq = AndroidEqualizerControl(port);
-    await eq.apply(EqPreset.rock);
-    await eq.apply(EqPreset.off);
+    await eq.apply(EqSettings(on: true, gains: EqPreset.rock.gains));
+    await eq.apply(EqSettings.off);
     expect(port.enabled, isFalse);
   });
 
-  test('the stored preset is applied at start', () async {
-    final applied = <EqPreset>[];
-    await applyStoredEqPreset(
-      read: () async => 'vocal',
-      apply: (p) async => applied.add(p),
-    );
-    expect(applied, [EqPreset.vocal]);
+  test('a newer change wins over one still waiting for the bands', () async {
+    final port = GatedPort();
+    final eq = AndroidEqualizerControl(port);
+    await eq.apply(EqSettings(on: true, gains: EqPreset.rock.gains));
+    await eq.apply(EqSettings(on: true, gains: EqPreset.bassBoost.gains));
+    port.gate.complete();
+    await pumpEventQueue();
+    expect(port.gains, {0: 2.0, 1: -1.0, 2: -3.0, 3: -3.0, 4: -3.0});
+    expect(port.sets, 5);
   });
+}
+
+class GatedPort extends FakePort {
+  final gate = Completer<void>();
+  int sets = 0;
+
+  @override
+  Future<({List<double> centersHz, double minDb, double maxDb})> bands() async {
+    await gate.future;
+    return super.bands();
+  }
+
+  @override
+  Future<void> setBandGain(int i, double db) {
+    sets++;
+    return super.setBandGain(i, db);
+  }
 }
 
 class SlowPort extends FakePort {

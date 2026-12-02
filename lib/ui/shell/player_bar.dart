@@ -17,6 +17,7 @@ import '../../room/room_protocol.dart' show RoomRole;
 import '../room/room_button.dart';
 import '../room/room_strip.dart';
 import '../now_playing/now_playing_page.dart' show nowPlayingArtHeroTag;
+import '../equalizer/equalizer_panel.dart';
 import '../widgets/artist_link.dart';
 import '../widgets/artwork.dart';
 import '../widgets/favorite_star.dart';
@@ -463,6 +464,7 @@ class _QueueAndVolume extends ConsumerWidget {
           onPressed: () =>
               ref.read(rightPaneProvider).toggle(RightPaneContent.queue),
         ),
+        const EqualizerButton(key: Key('playerBar.equalizer')),
         const DevicesButton(),
         // The volume gives way first in narrow desktop windows (a signed-in
         // bar has three buttons here): its icon, then the slider itself.

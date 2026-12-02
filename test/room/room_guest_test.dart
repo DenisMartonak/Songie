@@ -212,6 +212,16 @@ void main() {
     expect(r.guestPlayer.state.playing, isTrue);
   });
 
+  guestTest('host and guest go back to normal speed (SON-8)', (r) {
+    // The rig's host has started already: it plays at 1 from then on.
+    expect(r.hostPlayer.state.speed, 1);
+    r.guestPlayer.setSpeed(1.5);
+    r.settle();
+    r.hostPlays([track('a')]);
+    r.join();
+    expect(r.guestPlayer.state.speed, 1);
+  });
+
   guestTest("the host's next moves the guest", (r) {
     r.hostPlays([track('a'), track('b'), track('c')]);
     r.join();

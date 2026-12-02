@@ -163,7 +163,8 @@ class RemoteHost {
       }
     }
     final advancing = a.playing && !a.buffering;
-    final expected = a.position + (advancing ? elapsed : Duration.zero);
+    final expected =
+        a.position + (advancing ? elapsed * a.speed : Duration.zero);
     final jump = (b.position - expected).abs();
     return a.index != b.index ||
         a.queuedAhead != b.queuedAhead ||
@@ -171,6 +172,7 @@ class RemoteHost {
         a.buffering != b.buffering ||
         a.duration != b.duration ||
         a.volume != b.volume ||
+        a.speed != b.speed ||
         a.shuffle != b.shuffle ||
         a.repeat != b.repeat ||
         a.notice != b.notice ||
@@ -247,6 +249,7 @@ class RemoteHost {
           ? null
           : (title: notice.trackTitle, reason: notice.reason),
       queuedAhead: s.queuedAhead,
+      speed: s.speed,
     );
   }
 

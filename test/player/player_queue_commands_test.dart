@@ -218,6 +218,23 @@ void main() {
     });
   });
 
+  test(
+    'setSpeed (SON-8): clamped, kept across queues, no-op when same',
+    () async {
+      await player.setSpeed(1);
+      expect(backend.calls.where((c) => c.startsWith('setSpeed')), isEmpty);
+      await player.setSpeed(1.5);
+      await player.playQueue(ten);
+      expect(player.state.speed, 1.5);
+      await player.setSpeed(9);
+      expect(player.state.speed, PlayerService.maxSpeed);
+      await player.setSpeed(0);
+      expect(player.state.speed, PlayerService.minSpeed);
+      await player.setSpeed(double.nan);
+      expect(player.state.speed, PlayerService.minSpeed);
+    },
+  );
+
   group('addToQueue', () {
     test('inserts right after the current song', () async {
       await player.playQueue(ten, startIndex: 3);

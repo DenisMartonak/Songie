@@ -74,6 +74,9 @@ abstract class AudioBackend {
 
   /// Output gain, 0.0 (silent) to 1.0 (full).
   Future<void> setVolume(double volume);
+
+  /// How fast sources play (1.0: as recorded), with the pitch kept.
+  Future<void> setSpeed(double speed);
   Stream<BackendState> get states;
 
   /// Failures of the engine while it plays a loaded source (a decoder error, a

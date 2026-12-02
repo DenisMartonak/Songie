@@ -94,7 +94,7 @@ class RemoteController {
     final elapsed = max(0, _nowMs() - _viewAtMs);
     return _view.copyWith(
       position: _capped(
-        _view.position + Duration(milliseconds: elapsed),
+        _view.position + Duration(milliseconds: elapsed) * _view.speed,
         _view.duration,
       ),
     );
@@ -284,6 +284,7 @@ class RemoteController {
         shuffle: s.shuffle,
         repeat: s.repeat,
         volume: s.volume,
+        speed: s.speed,
         notice: notice == null
             ? null
             : PlayerNotice(trackTitle: notice.title, reason: notice.reason),

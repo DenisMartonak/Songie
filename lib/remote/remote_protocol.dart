@@ -130,6 +130,7 @@ class RemoteState extends RemoteMessage {
     required this.repeat,
     this.notice,
     this.queuedAhead = 0,
+    this.speed = 1,
   });
 
   final String from;
@@ -155,6 +156,10 @@ class RemoteState extends RemoteMessage {
   /// know neither [RemoteOp.clearQueued] nor a move's `queued`.
   final int queuedAhead;
 
+  /// How fast the host plays, so the position runs on in step. Hosts before
+  /// it (SON-8) leave it out: 1.
+  final double speed;
+
   @override
   String get event => 'state';
 
@@ -178,6 +183,7 @@ class RemoteState extends RemoteMessage {
         ? null
         : {'title': notice!.title, 'reason': notice!.reason},
     if (queuedAhead > 0) 'queued_ahead': queuedAhead,
+    if (speed != 1) 'speed': speed,
   };
 
   static RemoteState? _decode(Map<Object?, Object?> j) {
@@ -196,6 +202,7 @@ class RemoteState extends RemoteMessage {
     final repeat = _repeat(j['repeat']);
     final rawNotice = j['notice'];
     final queuedAhead = j['queued_ahead'];
+    final speed = j['speed'];
     ({String title, String reason})? notice;
     if (rawNotice != null) {
       if (rawNotice is! Map) return null;
@@ -235,6 +242,7 @@ class RemoteState extends RemoteMessage {
       repeat: repeat,
       notice: notice,
       queuedAhead: queuedAhead is int && queuedAhead > 0 ? queuedAhead : 0,
+      speed: speed is num && speed > 0 && speed <= 10 ? speed.toDouble() : 1,
     );
   }
 }

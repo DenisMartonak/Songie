@@ -70,6 +70,7 @@ import 'player/volume_memory.dart';
 import 'player/stream_resolver.dart';
 import 'player/stream_source.dart';
 import 'player/track_resolver.dart';
+import 'player/eq_presets.dart';
 import 'player/equalizer.dart';
 import 'providers.dart';
 import 'remote/remote_channel.dart';
@@ -286,12 +287,14 @@ Future<ProviderContainer> runSongies({
         : AudioPipeline(androidAudioEffects: [androidEq]),
   );
   // Not awaited: Android's bands are only known once a song has loaded.
-  unawaited(
-    applyStoredEqPreset(
-      read: () => settings.getString(kEqPreset),
-      apply: equalizer.apply,
-    ),
-  );
+  unawaited(() async {
+    await equalizer.apply(
+      eqSettingsFrom(
+        current: await settings.getString(kEqSettings),
+        old: await settings.getString(kEqPreset),
+      ),
+    );
+  }());
   final player = PlayerService(
     backend,
     resolver,

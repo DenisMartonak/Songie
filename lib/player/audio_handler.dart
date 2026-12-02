@@ -75,7 +75,7 @@ class SongiesAudioHandler extends BaseAudioHandler with SeekHandler {
   bool _released = false;
   bool _wasPlaying = false;
 
-  (AudioProcessingState, bool, int, bool, RepeatMode)? _lastKey;
+  (AudioProcessingState, bool, int, bool, RepeatMode, double)? _lastKey;
   (String, Duration?, String?)? _lastItemKey;
 
   /// Stops listening and cancels the idle timer.
@@ -147,7 +147,7 @@ class SongiesAudioHandler extends BaseAudioHandler with SeekHandler {
         : s.buffering
         ? AudioProcessingState.buffering
         : AudioProcessingState.ready;
-    final key = (processing, s.playing, s.index, s.shuffle, s.repeat);
+    final key = (processing, s.playing, s.index, s.shuffle, s.repeat, s.speed);
     final previous = playbackState.value;
     final jumped = (s.position - previous.position).abs() > _seekJump;
     final advanced =
@@ -164,6 +164,7 @@ class SongiesAudioHandler extends BaseAudioHandler with SeekHandler {
         androidCompactActionIndices: const [0, 1, 2],
         systemActions: const {MediaAction.seek},
         updatePosition: s.position,
+        speed: s.speed,
         queueIndex: s.index < 0 ? null : s.index,
         shuffleMode: s.shuffle
             ? AudioServiceShuffleMode.all

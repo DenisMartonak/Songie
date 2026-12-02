@@ -10,6 +10,7 @@ import '../remote/devices_button.dart';
 import '../remote/remote_strip.dart';
 import '../room/room_button.dart';
 import '../room/room_strip.dart';
+import '../equalizer/equalizer_panel.dart';
 import '../lyrics/lyrics_controls.dart';
 import '../shell/title_bar.dart' show WindowButtons;
 import '../widgets/song_menu.dart';
@@ -156,6 +157,11 @@ class NowPlayingTopBar extends ConsumerWidget {
                         ),
                       ),
                     ),
+                  ),
+                  EqualizerButton(
+                    key: const Key('nowPlaying.equalizer'),
+                    iconSize: 22,
+                    color: colors.text,
                   ),
                   DevicesButton(iconSize: 22, color: colors.text),
                   RoomButton(iconSize: 22, color: colors.text),

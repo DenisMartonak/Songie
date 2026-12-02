@@ -168,6 +168,8 @@ class RoomGuest {
   Future<void> start() async {
     if (_started) return;
     _started = _running = true;
+    // In step with the host only at the speed songs were recorded at.
+    unawaited(_player.setSpeed(1));
     _notice = _player.state.notice;
     // Only the host's song may be started: never a later one in its stead.
     _skipBefore = _player.skipUnplayable;

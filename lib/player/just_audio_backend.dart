@@ -145,6 +145,9 @@ class JustAudioBackend implements AudioBackend {
   Future<void> setVolume(double volume) => _player.setVolume(volume);
 
   @override
+  Future<void> setSpeed(double speed) => _player.setSpeed(speed);
+
+  @override
   Future<void> dispose() async {
     for (final sub in _subs) {
       await sub.cancel();

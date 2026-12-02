@@ -149,6 +149,9 @@ class FakeAudioBackend implements AudioBackend {
   }
 
   @override
+  Future<void> setSpeed(double speed) async => calls.add('setSpeed:$speed');
+
+  @override
   Stream<BackendState> get states => _controller.stream;
 
   @override

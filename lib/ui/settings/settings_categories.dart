@@ -12,7 +12,11 @@ import 'youtube_settings.dart';
 /// its own page at `/settings/<slug>`.
 enum SettingsCategory {
   library('Library', 'Music folders, storage', Icons.library_music_outlined),
-  playback('Playback', 'Equalizer, downloads', Icons.play_circle_outline),
+  playback(
+    'Playback',
+    'Equalizer, speed, downloads',
+    Icons.play_circle_outline,
+  ),
   youtube(
     'YouTube',
     'Sign-in, yt-dlp, recommendations',
