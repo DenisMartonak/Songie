@@ -9,6 +9,7 @@ import '../../data/settings_repository.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
 import '../motion/motion.dart';
+import '../widgets/app_menu.dart';
 import '../widgets/name_dialog.dart';
 import '../island/island_controller.dart';
 import '../island/island_host.dart';
@@ -44,16 +45,8 @@ class LibraryPage extends ConsumerStatefulWidget {
   ConsumerState<LibraryPage> createState() => _LibraryPageState();
 }
 
-enum _AddAction { newPlaylist, musicFolder, youtube }
-
 class _LibraryPageState extends ConsumerState<LibraryPage> {
   _Filter _filter = _Filter.all;
-
-  Future<void> _onAdd(_AddAction action) => switch (action) {
-    _AddAction.newPlaylist => _newPlaylist(),
-    _AddAction.musicFolder => _addFolder(),
-    _AddAction.youtube => showImportDialog(context),
-  };
 
   Future<void> _newPlaylist() async {
     final name = await showPlaylistNameDialog(
@@ -120,24 +113,32 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       .read(settingsRepositoryProvider)
                       .setBool(kLibraryCards, !cards),
                 ),
-                PopupMenuButton<_AddAction>(
+                MenuButton(
                   tooltip: 'Add',
                   icon: const Icon(Icons.add),
-                  onSelected: _onAdd,
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: _AddAction.newPlaylist,
-                      child: Text('New playlist'),
-                    ),
-                    PopupMenuItem(
-                      value: _AddAction.musicFolder,
-                      child: Text('Add music folder'),
-                    ),
-                    PopupMenuItem(
-                      value: _AddAction.youtube,
-                      child: Text('Import from YouTube'),
-                    ),
-                  ],
+                  panel: (_) => MenuPanel(
+                    title: 'Add to your library',
+                    rows: [
+                      MenuEntry(
+                        icon: Icons.playlist_add_rounded,
+                        label: 'New playlist',
+                        detail: 'Start with an empty playlist',
+                        onChosen: _newPlaylist,
+                      ),
+                      MenuEntry(
+                        icon: Icons.create_new_folder_outlined,
+                        label: 'Add music folder',
+                        detail: 'Songs from a folder on this device',
+                        onChosen: _addFolder,
+                      ),
+                      MenuEntry(
+                        icon: Icons.link_rounded,
+                        label: 'Import from YouTube',
+                        detail: 'Paste a YouTube Music playlist link',
+                        onChosen: () => showImportDialog(context),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

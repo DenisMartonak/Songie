@@ -10,6 +10,7 @@ import 'package:songies/providers.dart';
 import 'package:songies/remote/remote_protocol.dart';
 import 'package:songies/room/room_protocol.dart';
 import 'package:songies/ui/shell/player_bar.dart';
+import 'package:songies/ui/widgets/app_menu.dart';
 import 'package:songies/ui/widgets/song_menu.dart';
 
 import '../helpers/room_rig.dart';
@@ -101,10 +102,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  SongMenuTile? addToQueue(WidgetTester tester) {
+  MenuTile? addToQueue(WidgetTester tester) {
     final f = find.byKey(const Key('songMenu.addToQueue'));
     if (f.evaluate().isEmpty) return null;
-    return tester.widget<SongMenuTile>(f);
+    return tester.widget<MenuTile>(f);
   }
 
   uiTest('tapping the artist opens the artist page', (tester) async {

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -29,6 +31,7 @@ import 'package:songies/ui/library/add_songs_sheet.dart';
 import 'package:songies/ui/playlist/playlist_page.dart';
 import 'package:songies/ui/playlist/playlist_view.dart';
 import 'package:songies/ui/shell/right_pane_state.dart';
+import 'package:songies/ui/widgets/app_menu.dart';
 import 'package:songies/ui/widgets/artwork.dart';
 import 'package:songies/library/favorites.dart';
 
@@ -1163,6 +1166,103 @@ void main() {
       expect(find.byKey(const Key('playlist.skeleton')), findsNothing);
       expect(find.text('Song t1'), findsOneWidget);
       expect(container.read(pendingImportsProvider), isEmpty);
+    });
+  });
+
+  group('menus (SON-46)', () {
+    final sheet = find.byKey(const Key('menu.sheet'));
+    final card = find.byKey(const Key('menu.card'));
+    Finder inMenu(Finder menu, String text) =>
+        find.descendant(of: menu, matching: find.text(text));
+
+    uiTest('phone: ⋯ is a sheet with the playlist at its top, all of it on '
+        'screen', (tester) async {
+      final id = await threeSongs(tester);
+      await pumpPage(tester, id, size: const Size(360, 640));
+      await tester.tap(find.byTooltip('More'));
+      await settle(tester);
+      expect(inMenu(sheet, 'Road trip'), findsOneWidget);
+      expect(inMenu(sheet, '3 songs · 10 min'), findsOneWidget);
+      expect(inMenu(sheet, 'Add songs'), findsOneWidget);
+      expect(inMenu(sheet, 'Change cover'), findsOneWidget);
+      expect(
+        tester.getRect(inMenu(sheet, 'Delete')).bottom,
+        lessThanOrEqualTo(640),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    uiTest('phone, large text: the menus fit', (tester) async {
+      final id = await threeSongs(tester);
+      await pumpPage(
+        tester,
+        id,
+        size: const Size(360, 640),
+        media: (m) => m.copyWith(textScaler: const TextScaler.linear(1.3)),
+      );
+      for (final button in [
+        find.byTooltip('More'),
+        find.byKey(const Key('playlist.sort')),
+      ]) {
+        await tester.tap(button);
+        await settle(tester);
+        expect(sheet, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.tapAt(const Offset(5, 5));
+        await settle(tester);
+      }
+    });
+
+    uiTest('desktop: ⋯ and Sort are cards at their buttons', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      try {
+        final id = await threeSongs(tester);
+        await pumpPage(tester, id, size: const Size(1000, 800));
+        for (final button in [
+          find.byTooltip('More'),
+          find.byKey(const Key('playlist.sort')),
+        ]) {
+          final at = tester.getRect(button);
+          await tester.tap(button);
+          await settle(tester);
+          final menu = tester.getRect(card);
+          expect(sheet, findsNothing);
+          expect(menu.top, closeTo(at.bottom, 1));
+          expect(menu.right, lessThanOrEqualTo(1000 - 8));
+          await tester.tapAt(const Offset(5, 795));
+          await settle(tester);
+          expect(card, findsNothing);
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    uiTest('Sort marks the sort and direction in use', (tester) async {
+      final id = await threeSongs(tester);
+      await real(
+        tester,
+        () =>
+            SettingsRepository(h.db)
+                .setString('$kPlaylistSortPrefix$id', 'title:desc'),
+      );
+      await pumpPage(tester, id);
+      await tester.tap(find.byKey(const Key('playlist.sort')));
+      await settle(tester);
+      final check = find.byIcon(Icons.check_rounded);
+      expect(check, findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('playlist.sort.title')),
+          matching: check,
+        ),
+        findsOneWidget,
+      );
+      bool selected(String name) => tester
+          .widget<MenuTile>(find.byKey(Key('playlist.sort.$name')))
+          .selected;
+      expect(selected('descending'), isTrue);
+      expect(selected('ascending'), isFalse);
     });
   });
 

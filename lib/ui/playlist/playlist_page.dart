@@ -32,6 +32,7 @@ import '../remote/play_on.dart';
 import '../room/room_button.dart' show roomGuestRoleProvider;
 import '../room/room_panel.dart' show showRoomInShell;
 import '../playlists/share_playlist_sheet.dart';
+import '../widgets/app_menu.dart';
 import '../widgets/artist_link.dart';
 import '../widgets/artwork.dart';
 import '../widgets/name_dialog.dart';
@@ -976,7 +977,11 @@ class _HeroDelegate extends SliverPersistentHeaderDelegate {
                         onQueueAll: onQueueAll,
                         order: order,
                         onOrder: onOrder,
-                        hasOwnCover: summary.hasOwnCover,
+                        summary: summary,
+                        details: [
+                          countText,
+                          lengthText,
+                        ].where((t) => t.isNotEmpty).join(' · '),
                         builtIn: summary.id == kFavoritesPlaylistId,
                         onMenu: onMenu,
                         listenTogether: listenTogether,
@@ -1212,7 +1217,8 @@ class _HeroActions extends StatelessWidget {
     required this.onQueueAll,
     required this.order,
     required this.onOrder,
-    required this.hasOwnCover,
+    required this.summary,
+    required this.details,
     required this.builtIn,
     required this.onMenu,
     required this.listenTogether,
@@ -1240,8 +1246,9 @@ class _HeroActions extends StatelessWidget {
   /// Favorites: no Rename and no Delete.
   final bool builtIn;
 
-  /// Offers Remove cover (back to the first song's artwork).
-  final bool hasOwnCover;
+  /// The playlist, shown at the menu's top with its [details].
+  final PlaylistSummary summary;
+  final String details;
   final ValueChanged<_MenuAction> onMenu;
 
   /// Offers Listen together (signed in, not in a room).
@@ -1323,71 +1330,148 @@ class _HeroActions extends StatelessWidget {
     ],
   );
 
-  Widget _menu() => PopupMenuButton<_MenuAction>(
+  Widget _menu() => MenuButton(
     tooltip: 'More',
     icon: const Icon(Icons.more_horiz),
-    onSelected: onMenu,
-    itemBuilder: (_) => [
-      if (!builtIn && !followed)
-        const PopupMenuItem(value: _MenuAction.rename, child: Text('Rename')),
-      if (!followed)
-        const PopupMenuItem(
-          key: Key('playlist.changeCover'),
-          value: _MenuAction.changeCover,
-          child: Text('Change cover'),
-        ),
-      if (hasOwnCover && !followed)
-        const PopupMenuItem(
-          key: Key('playlist.removeCover'),
-          value: _MenuAction.removeCover,
-          child: Text('Remove cover'),
-        ),
-      if (!followed)
-        const PopupMenuItem(
-          value: _MenuAction.addSongs,
-          child: Text('Add songs'),
-        ),
-      if (canShare)
-        const PopupMenuItem(
-          key: Key('playlist.share'),
-          value: _MenuAction.share,
-          child: Text('Share'),
-        ),
-      if (followed) ...[
-        const PopupMenuItem(
-          key: Key('playlist.makeCopy'),
-          value: _MenuAction.makeCopy,
-          child: Text('Make a copy'),
-        ),
-        const PopupMenuItem(
-          key: Key('playlist.stopFollowing'),
-          value: _MenuAction.stopFollowing,
-          child: Text('Stop following'),
-        ),
-      ],
-      if (listenTogether)
-        const PopupMenuItem(
-          key: Key('playlist.listenTogether'),
-          value: _MenuAction.listenTogether,
-          child: Text('Listen together'),
-        ),
-      for (final d in devices) ...[
-        if (playOn)
-          PopupMenuItem(
-            key: Key('playlist.playOn.${d.deviceId}'),
-            onTap: () => onSendTo(d, play: true),
-            child: Text('Play on ${d.name}'),
-          ),
-        PopupMenuItem(
-          key: Key('playlist.addToQueueOn.${d.deviceId}'),
-          onTap: () => onSendTo(d, play: false),
-          child: Text('Add to queue on ${d.name}'),
-        ),
-      ],
-      if (!builtIn && !followed)
-        const PopupMenuItem(value: _MenuAction.delete, child: Text('Delete')),
-    ],
+    panel: (_) {
+      MenuEntry entry(
+        _MenuAction action,
+        IconData icon,
+        String label, [
+        String? key,
+      ]) => MenuEntry(
+        key: key == null ? null : Key(key),
+        icon: icon,
+        label: label,
+        onChosen: () => onMenu(action),
+      );
+      return MenuPanel(
+        header: _MenuHeader(summary: summary, details: details),
+        tiles: [
+          if (!followed) ...[
+            entry(
+              _MenuAction.addSongs,
+              Icons.playlist_add_rounded,
+              'Add songs',
+            ),
+            entry(
+              _MenuAction.changeCover,
+              Icons.image_outlined,
+              'Change cover',
+              'playlist.changeCover',
+            ),
+          ],
+          if (canShare)
+            entry(
+              _MenuAction.share,
+              Icons.share_outlined,
+              'Share',
+              'playlist.share',
+            ),
+        ],
+        rows: [
+          if (!builtIn && !followed)
+            entry(_MenuAction.rename, Icons.edit_outlined, 'Rename'),
+          if (summary.hasOwnCover && !followed)
+            entry(
+              _MenuAction.removeCover,
+              Icons.hide_image_outlined,
+              'Remove cover',
+              'playlist.removeCover',
+            ),
+          if (followed)
+            entry(
+              _MenuAction.makeCopy,
+              Icons.copy_rounded,
+              'Make a copy',
+              'playlist.makeCopy',
+            ),
+          if (listenTogether)
+            entry(
+              _MenuAction.listenTogether,
+              Icons.group_outlined,
+              'Listen together',
+              'playlist.listenTogether',
+            ),
+          for (final d in devices) ...[
+            if (playOn)
+              MenuEntry(
+                key: Key('playlist.playOn.${d.deviceId}'),
+                icon: Icons.cast_rounded,
+                label: 'Play on ${d.name}',
+                onChosen: () => onSendTo(d, play: true),
+              ),
+            MenuEntry(
+              key: Key('playlist.addToQueueOn.${d.deviceId}'),
+              icon: Icons.queue_music,
+              label: 'Add to queue on ${d.name}',
+              onChosen: () => onSendTo(d, play: false),
+            ),
+          ],
+        ],
+        danger: followed
+            ? entry(
+                _MenuAction.stopFollowing,
+                Icons.link_off_rounded,
+                'Stop following',
+                'playlist.stopFollowing',
+              )
+            : builtIn
+            ? null
+            : entry(_MenuAction.delete, Icons.delete_outline_rounded, 'Delete'),
+      );
+    },
   );
+}
+
+/// The ⋯ menu's top: the playlist's cover, name and "12 songs · 41 min".
+class _MenuHeader extends StatelessWidget {
+  const _MenuHeader({required this.summary, required this.details});
+
+  final PlaylistSummary summary;
+  final String details;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: Row(
+        children: [
+          PlaylistArt(
+            playlistId: summary.id,
+            coverRef: summary.coverRef,
+            size: 56,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  summary.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.text,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (details.isNotEmpty)
+                  Text(
+                    details,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colors.mutedText, fontSize: 14),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Sort: Default (order added), Title or Duration, then Ascending or
@@ -1401,37 +1485,53 @@ class _SortButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<SongiesColors>()!;
-    return PopupMenuButton<PlaylistOrder>(
+    return MenuButton(
       key: const Key('playlist.sort'),
       tooltip: 'Sort',
       icon: Icon(
         Icons.sort_rounded,
         color: order == defaultPlaylistOrder ? null : colors.accent,
       ),
-      onSelected: onOrder,
-      itemBuilder: (_) => [
-        for (final s in PlaylistSort.values)
-          CheckedPopupMenuItem(
-            key: Key('playlist.sort.${s.name}'),
-            // Default goes back to the order added, where songs can be
-            // dragged; the others keep the direction.
-            value: s == PlaylistSort.added
-                ? defaultPlaylistOrder
-                : (sort: s, descending: order.descending),
-            checked: s == order.sort,
-            child: Text(s.label),
-          ),
-        const PopupMenuDivider(),
-        for (final descending in [false, true])
-          CheckedPopupMenuItem(
-            key: Key(
-              'playlist.sort.${descending ? 'descending' : 'ascending'}',
+      panel: (_) => MenuPanel(
+        title: 'Sort by',
+        rows: [
+          for (final s in PlaylistSort.values)
+            MenuEntry(
+              key: Key('playlist.sort.${s.name}'),
+              icon: switch (s) {
+                PlaylistSort.added => Icons.playlist_play_rounded,
+                PlaylistSort.title => Icons.sort_by_alpha_rounded,
+                PlaylistSort.duration => Icons.schedule_rounded,
+              },
+              label: s.label,
+              detail: s == PlaylistSort.added ? 'The order added' : null,
+              selected: s == order.sort,
+              // Default goes back to the order added, where songs can be
+              // dragged; the others keep the direction.
+              onChosen: () => onOrder(
+                s == PlaylistSort.added
+                    ? defaultPlaylistOrder
+                    : (sort: s, descending: order.descending),
+              ),
             ),
-            value: (sort: order.sort, descending: descending),
-            checked: descending == order.descending,
-            child: Text(descending ? 'Descending' : 'Ascending'),
-          ),
-      ],
+        ],
+        tilesLast: true,
+        tiles: [
+          for (final descending in [false, true])
+            MenuEntry(
+              key: Key(
+                'playlist.sort.${descending ? 'descending' : 'ascending'}',
+              ),
+              icon: descending
+                  ? Icons.arrow_downward_rounded
+                  : Icons.arrow_upward_rounded,
+              label: descending ? 'Descending' : 'Ascending',
+              selected: descending == order.descending,
+              onChosen: () =>
+                  onOrder((sort: order.sort, descending: descending)),
+            ),
+        ],
+      ),
     );
   }
 }
