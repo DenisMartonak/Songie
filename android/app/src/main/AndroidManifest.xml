@@ -62,6 +62,14 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="songies" android:host="playlist"/>
             </intent-filter>
+            <!-- songies://open/home: the watch app's "Open on phone" (a page of
+                 the router, which Flutter hands the path to). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="songies" android:host="open"/>
+            </intent-filter>
         </activity>
         <!-- audio_service: media session, notification and headset buttons. -->
         <service android:name="com.ryanheise.audioservice.AudioService"
@@ -69,6 +77,15 @@
             android:exported="true" tools:ignore="Instantiatable">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <!-- Messages from the watch app (SON-24); only Google Play services
+             delivers them, from an app with this id and signing key. -->
+        <service android:name=".WatchListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED"/>
+                <data android:scheme="wear" android:host="*" android:path="/songies/phone"/>
             </intent-filter>
         </service>
         <!-- Keeps downloads running with the screen off. -->

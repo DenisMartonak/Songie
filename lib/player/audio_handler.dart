@@ -5,7 +5,6 @@ import 'package:audio_service/audio_service.dart';
 import 'package:songies/data/database.dart';
 import 'package:songies/core/log.dart';
 import 'package:songies/library/art_cache.dart';
-import 'package:songies/library/library_repository.dart';
 import 'package:songies/player/media_library.dart';
 import 'package:songies/player/player_inputs.dart';
 import 'package:songies/player/player_service.dart';
@@ -13,8 +12,8 @@ import 'package:songies/player/player_service.dart';
 /// Bridges [PlayerService] to the platform media session: the Android
 /// notification, lock screen and headset buttons, and Linux MPRIS (through
 /// `audio_service_mpris`). With a [MediaLibrary] it also answers browsing
-/// (SON-24): a watch's media controller lists the playlists and recently
-/// played songs and plays from them.
+/// (SON-24): Android Auto and the like list the playlists and recently
+/// played songs and play from them.
 ///
 /// It only mirrors [PlayerService.states] and forwards commands to the
 /// service, so the service stays the owner of the playing flag.
@@ -25,22 +24,19 @@ class SongiesAudioHandler extends BaseAudioHandler with SeekHandler {
     this.idleStop = const Duration(minutes: 10),
     this.publishProgress = false,
     PlayerInputs? inputs,
-    this.library,
+    MediaLibrary? library,
     Random? random,
-  }) : _random = random ?? Random() {
+  }) {
     _inputs = inputs ?? PlayerInputs(_player);
+    _browser = library == null
+        ? null
+        : MediaBrowser(library, _player, _inputs, random: random);
     _sub = _player.states.listen(_onState);
     _onState(_player.state);
   }
 
-  /// What browsing lists; without it there is nothing to browse.
-  final MediaLibrary? library;
-
-  /// Where a Shuffle item starts.
-  final Random _random;
-
-  /// How many recently played songs browsing lists.
-  static const int recentCount = 50;
+  /// Answers browsing; null without a library.
+  late final MediaBrowser? _browser;
 
   /// How long playback may stay paused before the session is released.
   final Duration idleStop;
@@ -200,25 +196,16 @@ class SongiesAudioHandler extends BaseAudioHandler with SeekHandler {
 
   // --- media session -> PlayerService --------------------------------------
 
-  /// Play. With nothing loaded (a watch or car pressing Play before the app
-  /// has played anything), resumes the most recently played song, with the
-  /// recently played list as the queue.
+  /// Play; with nothing loaded (a car pressing Play before the app has
+  /// played anything), the most recently played song.
   @override
   Future<void> play() async {
-    final library = this.library;
-    if (_player.state.current != null ||
-        library == null ||
-        _inputs.room != null) {
-      return _inputs.play();
-    }
+    final browser = _browser;
+    if (browser == null) return _inputs.play();
     try {
-      final tracks = [
-        for (final t in await library.recentTracks(recentCount))
-          if (!t.unavailable) t,
-      ];
-      if (tracks.isNotEmpty) await _inputs.playQueue(tracks);
+      await browser.playOrResume();
     } catch (e, s) {
-      AppLog.w('media session: resuming the last song failed', e, s);
+      AppLog.w('media session: play failed', e, s);
     }
   }
 
@@ -254,58 +241,34 @@ class SongiesAudioHandler extends BaseAudioHandler with SeekHandler {
     String parentMediaId, [
     Map<String, dynamic>? options,
   ]) async {
-    final library = this.library;
-    if (library == null) return const [];
+    final browser = _browser;
+    if (browser == null) return const [];
+    if (parentMediaId == AudioService.recentRootId) {
+      // Android's "resume" card: the song that is (or was last) loaded.
+      final item = mediaItem.value;
+      return item == null ? const [] : [item];
+    }
     try {
-      if (parentMediaId == AudioService.browsableRootId) {
-        return const [
-          MediaItem(
-            id: MediaIds.playlists,
-            title: 'Playlists',
-            playable: false,
-          ),
-          MediaItem(
-            id: MediaIds.recent,
-            title: 'Recently played',
-            playable: false,
-          ),
-        ];
-      }
-      if (parentMediaId == AudioService.recentRootId) {
-        // Android's "resume" card: the song that is (or was last) loaded.
-        final item = mediaItem.value;
-        return item == null ? const [] : [item];
-      }
-      if (parentMediaId == MediaIds.playlists) {
-        return [
-          for (final p in await library.playlists())
-            MediaItem(
-              id: MediaIds.playlist(p.id),
-              title: p.name,
-              album: p.trackCount == 1 ? '1 song' : '${p.trackCount} songs',
-              playable: false,
-            ),
-        ];
-      }
-      if (parentMediaId == MediaIds.recent) {
-        return [
-          for (final t in await library.recentTracks(recentCount))
-            if (!t.unavailable) _songItem(MediaIds.recentSong(t.id), t),
-        ];
-      }
-      if (MediaIds.parse(parentMediaId) case ('playlist', [final playlistId])) {
-        final rows = _playable(await library.playlistTracks(playlistId));
-        if (rows.isEmpty) return const [];
-        return [
-          MediaItem(id: MediaIds.shuffle(playlistId), title: 'Shuffle'),
-          for (final r in rows)
-            _songItem(MediaIds.entry(playlistId, r.entryId), r.track),
-        ];
-      }
+      final nodes = parentMediaId == AudioService.browsableRootId
+          ? MediaBrowser.root
+          : await browser.children(parentMediaId);
+      return [for (final n in nodes) _itemOf(n)];
     } catch (e, s) {
       AppLog.w('media browse: listing $parentMediaId failed', e, s);
+      return const [];
     }
-    return const [];
+  }
+
+  MediaItem _itemOf(MediaNode n) {
+    final t = n.track;
+    return MediaItem(
+      id: n.id,
+      title: n.title,
+      artist: t?.artist,
+      album: t == null ? n.detail : t.album,
+      duration: t == null ? null : _durationOf(t),
+      playable: !n.folder,
+    );
   }
 
   @override
@@ -323,67 +286,18 @@ class SongiesAudioHandler extends BaseAudioHandler with SeekHandler {
     _ => AudioService.browsableRootId,
   };
 
-  /// A tapped item: plays its list from it, as tapping it in the app would
-  /// (through [PlayerInputs], so a room guest asks the host).
+  /// A tapped item: plays its list from it.
   @override
   Future<void> playFromMediaId(
     String mediaId, [
     Map<String, dynamic>? extras,
   ]) async {
-    final library = this.library;
-    if (library == null) return;
     try {
-      switch (MediaIds.parse(mediaId)) {
-        case ('shuffle', [final playlistId]):
-          final tracks = [
-            for (final r in _playable(await library.playlistTracks(playlistId)))
-              r.track,
-          ];
-          if (tracks.isEmpty) return;
-          if (_inputs.room == null) _player.setShuffle(true);
-          await _inputs.playQueue(
-            tracks,
-            startIndex: _random.nextInt(tracks.length),
-            sourcePlaylistId: playlistId,
-          );
-        case ('entry', [final playlistId, final entryId]):
-          final rows = _playable(await library.playlistTracks(playlistId));
-          final index = rows.indexWhere((r) => r.entryId == entryId);
-          if (index < 0) return;
-          await _inputs.playQueue(
-            [for (final r in rows) r.track],
-            startIndex: index,
-            sourcePlaylistId: playlistId,
-          );
-        case ('recent', [final trackId]):
-          final tracks = [
-            for (final t in await library.recentTracks(recentCount))
-              if (!t.unavailable) t,
-          ];
-          final index = tracks.indexWhere((t) => t.id == trackId);
-          if (index < 0) return;
-          await _inputs.playQueue(tracks, startIndex: index);
-        default:
-          AppLog.w('media browse: nothing to play for $mediaId');
-      }
+      await _browser?.play(mediaId);
     } catch (e, s) {
       AppLog.w('media browse: playing $mediaId failed', e, s);
     }
   }
-
-  /// The rows that can play here: not a missing file, not unavailable.
-  static List<PlaylistTrack> _playable(List<PlaylistTrack> rows) => [
-    for (final r in rows)
-      if (!r.fileMissing && !r.track.unavailable) r,
-  ];
-
-  MediaItem _songItem(String id, Track t) => MediaItem(
-    id: id,
-    title: t.title,
-    artist: t.artist,
-    album: t.album,
-    duration: _durationOf(t),
-  );
 
   /// Pauses and releases the media session (ends the Android foreground
   /// service, so the notification can be dismissed). The queue is kept: the

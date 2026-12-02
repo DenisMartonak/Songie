@@ -96,6 +96,8 @@ import 'youtube/yt_import_service.dart';
 import 'youtube/ytdlp_client.dart';
 import 'youtube/ytdlp_installer.dart';
 import 'youtube/ytdlp_runner.dart';
+import 'watch/watch_host.dart';
+import 'watch/watch_link.dart';
 
 /// Dev-only: `--dart-define=SONGIES_FORCE_YTDLP=true` plays every stream
 /// through yt-dlp (no Innertube), for timing the slow route. Ignored in
@@ -400,6 +402,20 @@ Future<ProviderContainer> runSongies({
     controls.openNowPlayingRequests.listen((_) => openNowPlaying(router));
   } catch (e, s) {
     AppLog.e('System media controls unavailable', e, s);
+  }
+
+  // The Songies watch app (SON-24).
+  if (Platform.isAndroid) {
+    WatchHost(
+      link: AndroidWatchLink(),
+      player: player,
+      inputs: inputs,
+      browser: MediaBrowser(
+        RepositoryMediaLibrary(library, history),
+        player,
+        inputs,
+      ),
+    ).start();
   }
 
   final container = ProviderContainer(

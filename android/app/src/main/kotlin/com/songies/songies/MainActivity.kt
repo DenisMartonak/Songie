@@ -13,6 +13,7 @@ class MainActivity : AudioServiceActivity() {
     private var updater: UpdaterPlugin? = null
     private var deviceInfo: DeviceInfoPlugin? = null
     private var updateNotifier: UpdateNotifierPlugin? = null
+    private var watch: WatchPlugin? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -24,6 +25,7 @@ class MainActivity : AudioServiceActivity() {
         updater = UpdaterPlugin(this, messenger)
         deviceInfo = DeviceInfoPlugin(messenger)
         updateNotifier = UpdateNotifierPlugin(this, messenger)
+        watch = WatchPlugin(applicationContext, messenger)
         // The background update check (SON-28); kept as is once scheduled.
         // A failure here must never stop the app from opening (1.5.0 did).
         try {
@@ -42,6 +44,8 @@ class MainActivity : AudioServiceActivity() {
         updater = null
         deviceInfo = null
         updateNotifier = null
+        watch?.dispose()
+        watch = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

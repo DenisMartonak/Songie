@@ -251,15 +251,42 @@ jobs:
         # launch; debug builds aren't shrunk, so only the release APK shows it.
         run: tool/check_apk_keeps.sh build/app/outputs/flutter-apk/app-release.apk
 
-      - name: Name the APK
+      - name: Test and build the watch app
+        # After the phone app, whose build makes android/gradlew. Both need the
+        # same signing key: the phone and the watch only talk then (SON-24).
+        working-directory: android
+        env:
+          SONGIES_KEYSTORE_PASSWORD: ${{ secrets.SONGIES_KEYSTORE_PASSWORD }}
+          SONGIES_KEY_ALIAS: ${{ secrets.SONGIES_KEY_ALIAS }}
+          SONGIES_KEY_PASSWORD: ${{ secrets.SONGIES_KEY_PASSWORD }}
+        run: ./gradlew :wear:testDebugUnitTest :wear:assembleRelease
+
+      - name: Check that the phone and the watch app share a signer
+        run: |
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          signer() {
+            "$build_tools/apksigner" verify --print-certs "$1" 2>/dev/null \
+              | grep -oE 'certificate SHA-256 digest: [0-9a-f]+' | sort -u
+          }
+          phone="$(signer build/app/outputs/flutter-apk/app-release.apk)"
+          watch="$(signer build/wear/outputs/apk/release/wear-release.apk)"
+          if [[ -z "$phone" || "$phone" != "$watch" ]]; then
+            echo "::error::The watch app is signed with another key than the phone app."
+            exit 1
+          fi
+
+      - name: Name the APKs
         run: |
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-release.apk "dist/songies-$VERSION.apk"
+          cp build/wear/outputs/apk/release/wear-release.apk "dist/songies-watch-$VERSION.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: dist/songies-${{ env.VERSION }}.apk
+          path: |
+            dist/songies-${{ env.VERSION }}.apk
+            dist/songies-watch-${{ env.VERSION }}.apk
           if-no-files-found: error
 
       - name: Delete the keystore
@@ -475,6 +502,7 @@ jobs:
         run: |
           files=(
             "songies-$VERSION.apk"
+            "songies-watch-$VERSION.apk"
             "songies-$VERSION-windows-setup.exe"
             "songies-$VERSION-x86_64.AppImage"
           )
@@ -495,6 +523,7 @@ jobs:
             --title "Songies $VERSION" \
             --generate-notes \
             "songies-$VERSION.apk" \
+            "songies-watch-$VERSION.apk" \
             "songies-$VERSION-windows-setup.exe" \
             "songies-$VERSION-x86_64.AppImage" \
             SHA256SUMS \
