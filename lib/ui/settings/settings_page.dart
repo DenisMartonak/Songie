@@ -15,6 +15,7 @@ import '../../theme/app_theme.dart';
 import '../../update/update_controller.dart';
 import '../library/add_folder_flow.dart';
 import '../motion/motion.dart';
+import '../now_playing/wave_background.dart' show movingBackgroundProvider;
 import '../bug_report/bug_report_form.dart';
 import '../update/update_dialog.dart';
 import '../island/island_controller.dart';
@@ -534,6 +535,28 @@ class AppearanceSection extends ConsumerWidget {
           value: ref.watch(reduceMotionProvider),
           onChanged: (v) =>
               ref.read(settingsRepositoryProvider).setBool(kReduceMotion, v),
+        ),
+        SwitchListTile(
+          key: const Key('settings.movingBackground'),
+          title: Text(
+            'Moving player background',
+            style: TextStyle(color: colors.text),
+          ),
+          subtitle: Text(
+            ref.watch(reduceMotionProvider)
+                ? 'Off while Reduce animations is on'
+                : "The cover's colours move while music plays. Uses some "
+                      'battery while the player is open.',
+            style: TextStyle(color: colors.mutedText, fontSize: 12),
+          ),
+          value:
+              ref.watch(movingBackgroundProvider) &&
+              !ref.watch(reduceMotionProvider),
+          onChanged: ref.watch(reduceMotionProvider)
+              ? null
+              : (v) => ref
+                    .read(settingsRepositoryProvider)
+                    .setBool(kMovingPlayerBackground, v),
         ),
       ],
     );

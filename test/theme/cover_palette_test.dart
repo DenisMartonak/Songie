@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -73,6 +74,56 @@ void main() {
     });
   });
 
+  group('wave colours', () {
+    test('every main colour of the cover is among the five', () async {
+      const stripes = [0xd03030, 0x2050c0, 0x20a050];
+      final p = (await extractCoverPalette(
+        png(90, 90, (x, y) => stripes[x ~/ 30]),
+      ))!;
+      expect(p.waves, hasLength(kWaveColors));
+      for (final c in stripes) {
+        expect(
+          p.waves.any((w) => deltaHue(w, Color(0xFF000000 | c)) < 12),
+          isTrue,
+          reason: c.toRadixString(16),
+        );
+      }
+    });
+
+    test('a one-colour cover gives five shades of it', () async {
+      final p = (await extractCoverPalette(png(50, 50, (x, y) => 0x2050c0)))!;
+      expect(p.waves.toSet(), hasLength(kWaveColors));
+      for (final w in p.waves) {
+        expect(deltaHue(w, const Color(0xFF2050C0)), lessThan(20));
+      }
+    });
+
+    test('a grey cover stays grey', () async {
+      final p = (await extractCoverPalette(png(50, 50, (x, y) => 0x808080)))!;
+      expect(p.waves, hasLength(kWaveColors));
+      for (final w in p.waves) {
+        expect(Hct.fromInt(w.toARGB32()).chroma, lessThan(5));
+      }
+    });
+
+    test('a palette cached before they existed is extracted again', () async {
+      putArt('a.jpg');
+      final old = pal(0xFF123456).toJson()..remove('waves');
+      File('${art.fileFor('a.jpg').path}.palette.json')
+          .writeAsStringSync(jsonEncode(old));
+      var calls = 0;
+      final s = CoverPaletteService(
+        art,
+        extract: (_) async {
+          calls++;
+          return pal(0xFF654321);
+        },
+      );
+      expect(await s.paletteFor('a.jpg'), pal(0xFF654321));
+      expect(calls, 1);
+    });
+  });
+
   group('JSON', () {
     test('round trips', () {
       final p = CoverPalette(
@@ -80,6 +131,7 @@ void main() {
         vibrant: const Color(0xFF445566),
         muted: const Color(0xFF778899),
         isFallback: true,
+        waves: const [Color(0xFF010203), Color(0xFF040506)],
       );
       expect(CoverPalette.fromJson(p.toJson()), p);
     });

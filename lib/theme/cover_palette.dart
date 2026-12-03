@@ -5,11 +5,15 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:image/image.dart' as img;
 import 'package:material_color_utilities/material_color_utilities.dart';
 
 import '../core/log.dart';
 import '../library/art_cache.dart';
+
+/// How many colours [CoverPalette.waves] has.
+const int kWaveColors = 5;
 
 /// Colours derived from a cover. [isFallback] is true for greyscale art,
 /// where no meaningful accent exists.
@@ -19,6 +23,7 @@ class CoverPalette {
     required this.vibrant,
     required this.muted,
     this.isFallback = false,
+    this.waves = const [],
   });
 
   final Color dominant;
@@ -26,11 +31,16 @@ class CoverPalette {
   final Color muted;
   final bool isFallback;
 
+  /// The cover's main colours as they are, [kWaveColors] of them, the most
+  /// common first: Now Playing's moving background.
+  final List<Color> waves;
+
   Map<String, Object?> toJson() => {
     'dominant': dominant.toARGB32(),
     'vibrant': vibrant.toARGB32(),
     'muted': muted.toARGB32(),
     'isFallback': isFallback,
+    'waves': [for (final c in waves) c.toARGB32()],
   };
 
   factory CoverPalette.fromJson(Map<String, Object?> j) => CoverPalette(
@@ -38,6 +48,7 @@ class CoverPalette {
     vibrant: Color(j['vibrant']! as int),
     muted: Color(j['muted']! as int),
     isFallback: j['isFallback']! as bool,
+    waves: [for (final c in j['waves']! as List) Color(c as int)],
   );
 
   @override
@@ -46,10 +57,12 @@ class CoverPalette {
       other.dominant == dominant &&
       other.vibrant == vibrant &&
       other.muted == muted &&
-      other.isFallback == isFallback;
+      other.isFallback == isFallback &&
+      listEquals(other.waves, waves);
 
   @override
-  int get hashCode => Object.hash(dominant, vibrant, muted, isFallback);
+  int get hashCode =>
+      Object.hash(dominant, vibrant, muted, isFallback, Object.hashAll(waves));
 }
 
 /// Decodes [bytes], downscales to 64x64 and extracts a [CoverPalette], or
@@ -113,7 +126,37 @@ Future<CoverPalette?> _paletteOf(img.Image decoded) async {
     vibrant: Color(vibrant),
     muted: Color(muted),
     isFallback: Hct.fromInt(vibrant).chroma < 15,
+    waves: _waveColors(populations),
   );
+}
+
+/// The most common colours that look different from each other; a cover with
+/// fewer than [kWaveColors] is filled up with lighter and darker shades.
+List<Color> _waveColors(Map<int, int> populations) {
+  // Squared Lab distance below which two colours look alike.
+  const apart = 18.0 * 18.0;
+  double distance(int a, int b) {
+    final x = ColorUtils.labFromArgb(a), y = ColorUtils.labFromArgb(b);
+    final l = x[0] - y[0], m = x[1] - y[1], n = x[2] - y[2];
+    return l * l + m * m + n * n;
+  }
+
+  final common = populations.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  final picked = <int>[];
+  for (final e in common) {
+    if (picked.length == kWaveColors) break;
+    if (picked.every((p) => distance(p, e.key) >= apart)) picked.add(e.key);
+  }
+  final found = picked.length;
+  for (var i = 0; picked.length < kWaveColors; i++) {
+    final from = Hct.fromInt(picked[i % found]);
+    final step = 10.0 * (i ~/ found + 1);
+    // Towards the middle, so black and white covers get shades too.
+    final tone = from.tone > 50 ? from.tone - step : from.tone + step;
+    picked.add(Hct.from(from.hue, from.chroma, tone).toInt());
+  }
+  return [for (final c in picked) Color(c)];
 }
 
 Future<CoverPalette?> _extractInIsolate(Uint8List bytes) =>
@@ -257,9 +300,10 @@ class CoverPaletteService {
     final f = _paletteFile(ref);
     if (!f.existsSync()) return null;
     try {
-      return CoverPalette.fromJson(
-        jsonDecode(f.readAsStringSync()) as Map<String, Object?>,
-      );
+      final json = jsonDecode(f.readAsStringSync()) as Map<String, Object?>;
+      // Cached before the wave colours existed: extracted again.
+      if (json['waves'] == null) return null;
+      return CoverPalette.fromJson(json);
     } catch (e) {
       AppLog.w('Ignoring bad palette cache for $ref', e);
       return null;

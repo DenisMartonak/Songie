@@ -689,6 +689,33 @@ void main() {
         isTrue,
       );
     });
+
+    uiTest('Moving player background is on by default and can be turned off', (
+      tester,
+    ) async {
+      await pumpSettings(tester, location: '/settings/appearance');
+      final toggle = find.byKey(const Key('settings.movingBackground'));
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+
+      await tester.tap(toggle);
+      await settle(tester);
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      expect(
+        await real(
+          tester,
+          () =>
+              SettingsRepository(h.db)
+                  .getBool(kMovingPlayerBackground, fallback: true),
+        ),
+        isFalse,
+      );
+
+      // Reduce animations decides it.
+      await tester.tap(find.byKey(const Key('settings.reduceMotion')));
+      await settle(tester);
+      expect(tester.widget<SwitchListTile>(toggle).onChanged, isNull);
+      expect(find.text('Off while Reduce animations is on'), findsOneWidget);
+    });
   });
 
   group('discord', () {

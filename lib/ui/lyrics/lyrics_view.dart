@@ -19,6 +19,7 @@ import '../motion/shimmer.dart';
 import '../motion/visible_ticker.dart';
 import '../now_playing/now_playing_page.dart'
     show blurWorstCaseBottom, blurWorstCaseTop;
+import '../now_playing/wave_background.dart';
 
 /// How big the lyrics are: [stage] fills the desktop Now Playing's lyrics
 /// column, [large] the phone's Lyrics tab, [compact] suits the desktop side
@@ -191,6 +192,7 @@ class _LyricsStyle {
       c.surface,
       c.nowPlayingTop,
       c.nowPlayingBottom,
+      waveWorstCase(c),
       if (c.blurNowPlaying) ...[blurWorstCaseTop(c), blurWorstCaseBottom(c)],
     ];
     for (var alpha = 0.45; alpha < 1; alpha += 0.05) {

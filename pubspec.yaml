@@ -142,6 +142,9 @@ flutter:
   assets:
     - assets/icons/
 
+  shaders:
+    - shaders/waves.frag
+
   fonts:
     - family: Inter
       fonts:

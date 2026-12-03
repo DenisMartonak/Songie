@@ -19,6 +19,10 @@ const kUpdateSkippedVersion = 'update_skipped_version';
 const kYtdlpUseSystem = 'ytdlp_use_system';
 const kReduceMotion = 'reduce_motion';
 
+/// Whether Now Playing's background moves (on by default; it costs some
+/// battery). Device-local: never synced.
+const kMovingPlayerBackground = 'moving_player_background';
+
 /// Whether the desktop right pane is open. Device-local: never synced.
 const kRightPaneOpen = 'right_pane_open';
 

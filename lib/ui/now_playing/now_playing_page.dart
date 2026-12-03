@@ -27,6 +27,7 @@ import '../widgets/song_menu.dart';
 import 'now_playing_controls.dart';
 import 'now_playing_header.dart';
 import 'now_playing_queue.dart';
+import 'wave_background.dart';
 
 /// Builds the `/now-playing` page for the window it opens in: a full-screen
 /// page sliding up on a phone, and on desktop a centred panel over the shell
@@ -559,10 +560,19 @@ class _KeepAliveState extends State<_KeepAlive>
   }
 }
 
-/// The theme's `nowPlayingTop → nowPlayingBottom` gradient, over the cover
-/// blurred (σ 40) and a readability scrim when the theme asks for it.
+/// The cover's colours in waves; the theme's background without them.
 class _Background extends StatelessWidget {
   const _Background();
+
+  @override
+  Widget build(BuildContext context) =>
+      const WaveBackground(fallback: _ThemeBackground());
+}
+
+/// The theme's `nowPlayingTop → nowPlayingBottom` gradient, over the cover
+/// blurred (σ 40) and a readability scrim when the theme asks for it.
+class _ThemeBackground extends StatelessWidget {
+  const _ThemeBackground();
 
   @override
   Widget build(BuildContext context) {

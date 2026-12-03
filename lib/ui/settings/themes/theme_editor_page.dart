@@ -569,7 +569,10 @@ class _ThemeEditorPageState extends ConsumerState<ThemeEditorPage> {
         SwitchListTile(
           key: const Key('themeEditor.blur'),
           title: Text('Blur Now Playing', style: label()),
-          subtitle: Text('A blurred cover behind Now Playing', style: hint()),
+          subtitle: Text(
+            'Behind Now Playing, for songs without cover colours',
+            style: hint(),
+          ),
           value: _spec.blurNowPlaying,
           onChanged: (v) => _edit(_spec.copyWith(blurNowPlaying: v)),
         ),
