@@ -93,8 +93,10 @@ void main() {
     test('a one-colour cover gives five shades of it', () async {
       final p = (await extractCoverPalette(png(50, 50, (x, y) => 0x2050c0)))!;
       expect(p.waves.toSet(), hasLength(kWaveColors));
+      // Lighter and darker on purpose, but the same hue.
+      final hue = Hct.fromInt(0xFF2050C0).hue;
       for (final w in p.waves) {
-        expect(deltaHue(w, const Color(0xFF2050C0)), lessThan(20));
+        expect(Hct.fromInt(w.toARGB32()).hue, closeTo(hue, 5));
       }
     });
 

@@ -89,6 +89,10 @@ class _FakeWindowControls implements WindowControls {
 
   @override
   Stream<bool> get maximizedChanges => _changes.stream;
+  @override
+  Future<void> setFullScreen(bool on) async {}
+  @override
+  Stream<bool> get fullScreenChanges => const Stream.empty();
 }
 
 const _playlists = [

@@ -136,6 +136,9 @@ Colours, motion and battery
 - [ ] Skipping fast never shows a skipped song's colours.
 - [ ] Paused Now Playing for 5 minutes → the battery/CPU graph is flat (Android) / CPU use < 1 % (desktop task manager).
 - [ ] Reduce animations removes motion.
+- [ ] Now Playing's background (SON-59): the cover's colours in slow, soft waves, smooth on the phone and in a maximized desktop window (performance overlay); text reads over a white cover. They stop on pause, and blend into the next song's colours.
+- [ ] Settings → Appearance → Moving player background off: the same colours, standing still.
+- [ ] Windows and Linux: the player's full screen button and F11 cover the taskbar too; Esc, F11 and closing the player bring the window back as it was, also when it was maximized.
 
 Themes and fonts
 - [ ] Importing a font works, and a non-font file is refused.

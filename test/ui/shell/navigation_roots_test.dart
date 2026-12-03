@@ -39,6 +39,10 @@ class _NoWindow implements WindowControls {
   Future<bool> isMaximized() async => false;
   @override
   Stream<bool> get maximizedChanges => const Stream.empty();
+  @override
+  Future<void> setFullScreen(bool on) async {}
+  @override
+  Stream<bool> get fullScreenChanges => const Stream.empty();
 }
 
 const _playlists = [

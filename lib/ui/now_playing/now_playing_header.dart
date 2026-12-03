@@ -14,6 +14,7 @@ import '../equalizer/equalizer_panel.dart';
 import '../lyrics/lyrics_controls.dart';
 import '../shell/title_bar.dart' show WindowButtons;
 import '../widgets/song_menu.dart';
+import 'full_screen.dart';
 
 /// The page's top row: a close button (a chevron on a phone, an X on the
 /// desktop panel), where the music is playing from, and a ⋯ button with the
@@ -78,7 +79,7 @@ class NowPlayingHeader extends ConsumerWidget {
 /// The desktop page's top bar (SON-11): ⌄ to close and where the music
 /// plays from; the lyrics font and timing (while the lyrics show) and the
 /// Lyrics / Queue switch for the right column; devices, the room, the song's
-/// ⋯ and, with a custom title bar, the window buttons. Dragging the bar's
+/// ⋯ and, with a custom title bar, fullscreen and the window buttons. Dragging the bar's
 /// empty space moves the window there.
 class NowPlayingTopBar extends ConsumerWidget {
   const NowPlayingTopBar({
@@ -97,6 +98,8 @@ class NowPlayingTopBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = Theme.of(context).extension<SongiesColors>()!;
     final customTitleBar = ref.watch(hasCustomTitleBarProvider);
+    // Fullscreen there is no window to move, minimize or maximize.
+    final inWindow = customTitleBar && !ref.watch(fullScreenProvider);
     final track = ref.watch(
       playerViewStateProvider.select((s) => s.value?.current),
     );
@@ -117,7 +120,7 @@ class NowPlayingTopBar extends ConsumerWidget {
             children: [
               // Behind the controls, as in the title bar: its double-tap
               // recognizer would otherwise hold back their clicks.
-              if (customTitleBar)
+              if (inWindow)
                 const Positioned.fill(
                   child: DragToMoveArea(child: SizedBox.expand()),
                 ),
@@ -166,7 +169,8 @@ class NowPlayingTopBar extends ConsumerWidget {
                   DevicesButton(iconSize: 22, color: colors.text),
                   RoomButton(iconSize: 22, color: colors.text),
                   more,
-                  if (customTitleBar)
+                  if (customTitleBar) FullScreenButton(color: colors.text),
+                  if (inWindow)
                     WindowButtons(controls: ref.watch(windowControlsProvider))
                   else
                     const SizedBox(width: 8),
