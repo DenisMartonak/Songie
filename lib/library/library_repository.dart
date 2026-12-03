@@ -470,6 +470,60 @@ class LibraryRepository {
     });
   }
 
+  /// Removes [entryIds] from [playlistId], all or none; the ids removed (an
+  /// entry already gone is skipped), for [restoreEntries].
+  Future<Result<List<String>>> removeEntries(
+    String playlistId,
+    List<String> entryIds,
+  ) {
+    return guardDb(_db, () async {
+      if (await _livePlaylist(playlistId) == null) {
+        return _notFound('playlist $playlistId');
+      }
+      if (await _followed(playlistId)) return _readOnly<List<String>>();
+      final removed = <String>[];
+      for (final id in entryIds) {
+        final entry = await _liveEntry(id);
+        if (entry == null || entry.playlistId != playlistId) continue;
+        await _tombstoneEntry(id);
+        removed.add(id);
+      }
+      return Ok(removed);
+    });
+  }
+
+  /// Undoes [removeEntries]: the same entries, where they were. Their newer
+  /// stamps bring them back on the other devices too.
+  Future<Result<void>> restoreEntries(
+    String playlistId,
+    List<String> entryIds,
+  ) {
+    return guardDb(_db, () async {
+      if (await _livePlaylist(playlistId) == null) {
+        return _notFound('playlist $playlistId');
+      }
+      if (await _followed(playlistId)) return _readOnly<void>();
+      for (final id in entryIds) {
+        final stamp = await _stamp.next(id: id);
+        await (_db.update(_db.playlistEntries)..where(
+              (e) =>
+                  e.id.equals(id) &
+                  e.playlistId.equals(playlistId) &
+                  e.deleted.equals(true),
+            ))
+            .write(
+              PlaylistEntriesCompanion(
+                deleted: const Value(false),
+                clock: Value(stamp.clock),
+                originDevice: Value(stamp.originDevice),
+                localSeq: Value(stamp.localSeq),
+              ),
+            );
+      }
+      return const Ok(null);
+    });
+  }
+
   /// Marks a (possibly `removed_on_yt`) entry as kept: sync will never flag
   /// it again. Sets `status='active'` and `kept=true`.
   Future<Result<void>> keepEntry(String entryId) {

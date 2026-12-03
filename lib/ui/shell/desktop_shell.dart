@@ -9,6 +9,7 @@ import '../../theme/app_theme.dart';
 import '../account/avatar.dart';
 import '../downloads/downloads_banner.dart';
 import '../island/island_host.dart';
+import '../widgets/is_typing.dart';
 import 'go_tab.dart';
 import 'player_bar.dart';
 import 'player_error_islands.dart';
@@ -43,22 +44,13 @@ class _ShellAction<T extends Intent> extends Action<T> {
   final bool blockedWhileTyping;
 
   @override
-  bool isEnabled(T intent) => !(blockedWhileTyping && _isTyping());
+  bool isEnabled(T intent) => !(blockedWhileTyping && isTyping());
 
   @override
   Object? invoke(T intent) {
     onInvoke();
     return null;
   }
-}
-
-/// Whether a text field (an [EditableText]) currently has the keyboard focus.
-bool _isTyping() {
-  final context = FocusManager.instance.primaryFocus?.context;
-  if (context == null) return false;
-  // EditableText attaches its focus node to its own context.
-  return context.widget is EditableText ||
-      context.findAncestorWidgetOfExactType<EditableText>() != null;
 }
 
 /// Desktop layout: title bar on top, sidebar, the current page and the right

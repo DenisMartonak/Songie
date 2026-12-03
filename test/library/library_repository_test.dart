@@ -378,6 +378,78 @@ void main() {
     });
   });
 
+  group('removeEntries and restoreEntries', () {
+    late String p;
+    setUp(() async {
+      await insertTracks(['a', 'b', 'c', 'd']);
+      p = await newPlaylist();
+      // 'b' twice: copies are separate entries.
+      await repo.addTracks(p, ['a', 'b', 'c', 'b', 'd']);
+    });
+    Future<List<String>> order() async => [
+      for (final e in await tracksOf(p)) e.track.id,
+    ];
+
+    test('remove several at once, and restore them where they were', () async {
+      final e = await tracksOf(p);
+      final result = await repo.removeEntries(p, [
+        e[1].entryId,
+        e[4].entryId,
+        e[0].entryId,
+      ]);
+      expect((result as Ok<List<String>>).value, hasLength(3));
+      expect(await order(), ['c', 'b']);
+
+      await repo.restoreEntries(p, result.value);
+      expect(await order(), ['a', 'b', 'c', 'b', 'd']);
+      expect(
+        [for (final r in await tracksOf(p)) r.entryId],
+        [for (final r in e) r.entryId],
+      );
+    });
+
+    test('a restored entry is stamped after its removal', () async {
+      final id = (await tracksOf(p)).first.entryId;
+      Future<PlaylistEntry> row() => (db.select(
+        db.playlistEntries,
+      )..where((e) => e.id.equals(id))).getSingle();
+      await repo.removeEntries(p, [id]);
+      final gone = await row();
+      await repo.restoreEntries(p, [id]);
+      final back = await row();
+      expect(back.deleted, isFalse);
+      expect(back.clock.compareTo(gone.clock), greaterThan(0));
+      expect(back.localSeq, greaterThan(gone.localSeq));
+    });
+
+    test('entries already gone, or of another playlist, are skipped', () async {
+      final e = await tracksOf(p);
+      final other = await newPlaylist('Other');
+      await repo.addTracks(other, ['a']);
+      final foreign = (await tracksOf(other)).single.entryId;
+      await repo.removeEntry(e[0].entryId);
+      final result = await repo.removeEntries(p, [
+        e[0].entryId,
+        e[1].entryId,
+        foreign,
+        'nope',
+      ]);
+      expect((result as Ok<List<String>>).value, [e[1].entryId]);
+      expect(await tracksOf(other), hasLength(1));
+    });
+
+    test('a followed playlist is read-only', () async {
+      final made = await repo.createFollowedPlaylist(
+        code: 'abc',
+        name: 'Theirs',
+        owner: 'them',
+      );
+      final id = (made as Ok<String>).value;
+      expect(await repo.removeEntries(id, ['x']), isA<Err<List<String>>>());
+      expect(await repo.restoreEntries(id, ['x']), isA<Err<void>>());
+    });
+  });
+
   group('moveEntry', () {
     late String p;
     late List<String> e;

@@ -55,32 +55,10 @@ Future<void> showAddToPlaylistSheet(
     AppLog.w('Reading where $trackId is failed', e, s);
   }
   if (!context.mounted) return;
-  final sheet = _AddToPlaylistSheet(initial: initial, islands: islands);
-  final wide = MediaQuery.sizeOf(context).width >= _wideWidth;
-  final _Changes? changes;
-  if (wide) {
-    changes = await showDialog<_Changes>(
-      context: context,
-      useRootNavigator: true,
-      builder: (_) => Dialog(
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: sheet,
-        ),
-      ),
-    );
-  } else {
-    changes = await showModalBottomSheet<_Changes>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      constraints: const BoxConstraints(maxWidth: 640),
-      builder: (_) => sheet,
-    );
-  }
+  final changes = await _openSheet(
+    context,
+    _AddToPlaylistSheet(initial: initial, islands: islands),
+  );
   if (changes == null) return;
 
   final added = <String>[];
@@ -114,6 +92,105 @@ Future<void> showAddToPlaylistSheet(
   if (message != null) islands.show(message, kind: IslandKind.success);
 }
 
+/// [showAddToPlaylistSheet] for several songs: nothing starts ticked, and
+/// Save adds to each ticked playlist the songs it doesn't hold yet, in the
+/// order of [trackIds].
+Future<void> showAddSongsToPlaylistsSheet(
+  BuildContext context,
+  WidgetRef ref,
+  List<String> trackIds,
+) async {
+  // A song selected twice is added once.
+  final songs = {...trackIds}.toList();
+  if (songs.isEmpty) return;
+  if (songs.length == 1) {
+    return showAddToPlaylistSheet(context, ref, songs.single);
+  }
+  final islands = Islands.of(context);
+  final repo = ref.read(libraryRepositoryProvider);
+  final favorites = ref.read(favoritesRepositoryProvider);
+  final changes = await _openSheet(
+    context,
+    _AddToPlaylistSheet(
+      initial: const {},
+      islands: islands,
+      title: 'Add ${songs.length} songs to',
+    ),
+  );
+  if (changes == null || changes.add.isEmpty) return;
+
+  // The most songs any of the playlists took.
+  var most = 0;
+  for (final (id, name) in changes.add) {
+    final int added;
+    try {
+      final there = await repo.trackIdsIn(id);
+      final missing = [
+        for (final s in songs)
+          if (!there.contains(s)) s,
+      ];
+      if (missing.isNotEmpty) {
+        var failed = false;
+        if (id == kFavoritesPlaylistId) {
+          // The newest star goes on top: last first keeps their order.
+          for (final s in missing.reversed) {
+            if (await favorites.star(s) is Err) failed = true;
+          }
+        } else {
+          failed = await repo.addTracks(id, missing) is Err;
+        }
+        if (failed) {
+          islands.show("Couldn't save to $name", kind: IslandKind.failure);
+          return;
+        }
+      }
+      added = missing.length;
+    } catch (e, s) {
+      AppLog.w('Adding songs to a playlist failed', e, s);
+      islands.show("Couldn't save to $name", kind: IslandKind.failure);
+      return;
+    }
+    if (added > most) most = added;
+  }
+  final where = changes.add.length == 1
+      ? changes.add.single.$2
+      : '${changes.add.length} playlists';
+  islands.show(
+    most == 0
+        ? 'Already in $where'
+        : 'Added $most ${most == 1 ? 'song' : 'songs'} to $where',
+    kind: IslandKind.success,
+  );
+}
+
+/// [sheet] as a bottom sheet, or in a wide window as a dialog.
+Future<_Changes?> _openSheet(BuildContext context, Widget sheet) {
+  final wide = MediaQuery.sizeOf(context).width >= _wideWidth;
+  if (wide) {
+    return showDialog<_Changes>(
+      context: context,
+      useRootNavigator: true,
+      builder: (_) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: sheet,
+        ),
+      ),
+    );
+  } else {
+    return showModalBottomSheet<_Changes>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 640),
+      builder: (_) => sheet,
+    );
+  }
+}
+
 /// What Save asks for: (playlist id, name) to add to and to remove from.
 class _Changes {
   const _Changes(this.add, this.remove);
@@ -123,8 +200,13 @@ class _Changes {
 }
 
 class _AddToPlaylistSheet extends ConsumerStatefulWidget {
-  const _AddToPlaylistSheet({required this.initial, required this.islands});
+  const _AddToPlaylistSheet({
+    required this.initial,
+    required this.islands,
+    this.title = 'Add to playlist',
+  });
 
+  final String title;
   final Set<String> initial;
   final Islands islands;
 
@@ -226,7 +308,9 @@ class _SheetState extends ConsumerState<_AddToPlaylistSheet> {
                             ),
                           )
                         : Text(
-                            'Add to playlist',
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: colors.text,
                               fontSize: 22,

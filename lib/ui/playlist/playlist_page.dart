@@ -1,13 +1,14 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 
 import '../../account/account_service.dart';
+import '../../downloads/download_repository.dart' show DownloadDbException;
 import '../../library/favorites.dart';
 import '../../core/log.dart';
 import '../../core/result.dart';
@@ -24,6 +25,7 @@ import '../downloads/download_toggle.dart';
 import '../downloads/track_download_icon.dart';
 import '../library/add_folder_flow.dart' show folderPickFailureMessage;
 import '../library/add_songs_sheet.dart';
+import '../library/add_to_playlist_sheet.dart';
 import '../library/pickers.dart';
 import '../motion/equalizer_bars.dart';
 import '../motion/pressable.dart';
@@ -40,11 +42,13 @@ import '../island/island_controller.dart';
 import '../island/island_host.dart';
 import '../widgets/song_menu.dart';
 import '../widgets/favorite_star.dart';
+import '../widgets/is_typing.dart';
 import '../widgets/playlist_art.dart';
 import '../widgets/queue_swipe.dart';
 import '../widgets/search_clear_button.dart';
 import 'hero_backdrop.dart';
 import 'playlist_view.dart';
+import 'song_selection.dart';
 import 'yt_playlist_actions.dart';
 
 const double _rowHeight = 64;
@@ -83,6 +87,12 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
   final TextEditingController _search = TextEditingController();
   String _query = '';
 
+  /// The rows selected with Ctrl or Shift clicks (desktop).
+  final SongSelection _selection = SongSelection();
+
+  /// The rows shown, as of the last build.
+  List<PlaylistTrack> _shown = const [];
+
   LibraryRepository get _repo => ref.read(libraryRepositoryProvider);
 
   /// Kept to clear this page's pending import when it goes away.
@@ -94,6 +104,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
   void initState() {
     super.initState();
     _pendingImports; // read now: `ref` is unusable in dispose
+    if (canSelectSongs) HardwareKeyboard.instance.addHandler(_onKey);
     // A followed playlist checks its owner's copy when it opens, once its
     // row says it is followed.
     ref.listenManual(playlistRowProvider(_id), (_, next) {
@@ -114,6 +125,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     // After the frame: providers may not change while the tree is locked.
     final id = _id;
     final pending = _pendingImports;
@@ -189,6 +201,11 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
       _query,
       descending: order.descending,
     );
+    _shown = shown;
+    final selected = [
+      for (final r in shown)
+        if (_selection.contains(r.entryId)) r,
+    ];
     // Dragging only makes sense in the order added, with every row shown.
     final arranged = order != defaultPlaylistOrder || _query.trim().isNotEmpty;
     final dominant = ref
@@ -212,7 +229,13 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
     final ended = playlistRow?.followEnded ?? false;
     final owner = playlistRow?.followOwner ?? '';
 
-    return LayoutBuilder(
+    final actions = _selectionActions(
+      selected,
+      canQueue: canQueue,
+      followed: followed,
+    );
+
+    final page = LayoutBuilder(
       builder: (context, box) {
         final wide = box.maxWidth >= _wideFrom;
         return CustomScrollView(
@@ -332,7 +355,18 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                           index: i,
                           current: row.track.id == current,
                           playing: playing,
-                          onTap: () => _playFrom(shown, i),
+                          selected: _selection.contains(row.entryId),
+                          onTap: () => _tapRow(shown, i),
+                          onSelectionMenu:
+                              selected.length > 1 &&
+                                  _selection.contains(row.entryId)
+                              ? (at) => showSelectionMenu(
+                                  context,
+                                  at: at,
+                                  count: selected.length,
+                                  actions: actions,
+                                )
+                              : null,
                           onLocate: () => _locate(row),
                           onRemove: followed
                               ? null
@@ -344,10 +378,168 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                   ),
                 ),
               ),
-            SliverToBoxAdapter(child: SizedBox(height: insets.bottom + 16)),
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height:
+                    insets.bottom +
+                    (selected.isEmpty ? 16 : SelectionBar.space),
+              ),
+            ),
           ],
         );
       },
+    );
+    return SelectionBarHost(
+      bar: selected.isEmpty
+          ? null
+          : SelectionBar(
+              count: selected.length,
+              actions: actions,
+              onClear: _clearSelection,
+            ),
+      child: page,
+    );
+  }
+
+  // --- selecting (desktop) --------------------------------------------------
+
+  /// A click on a row: with Ctrl or Shift it selects, else it plays (and the
+  /// selection is over).
+  void _tapRow(List<PlaylistTrack> rows, int index) {
+    if (selectingClick) {
+      setState(
+        () => _selection.click(rows[index].entryId, [
+          for (final r in rows) r.entryId,
+        ]),
+      );
+      return;
+    }
+    _clearSelection();
+    _playFrom(rows, index);
+  }
+
+  void _clearSelection() => setState(_selection.clear);
+
+  /// Ctrl+A selects the rows shown, Esc clears the selection; not while this
+  /// page is covered or a text field has the keyboard.
+  bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    final key = event.logicalKey;
+    final all =
+        key == LogicalKeyboardKey.keyA &&
+        (HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed);
+    final clear =
+        key == LogicalKeyboardKey.escape &&
+        _shown.any((r) => _selection.contains(r.entryId));
+    if (!all && !clear) return false;
+    if (isTyping() || !_onTop) return false;
+    if (clear) {
+      _clearSelection();
+    } else {
+      setState(() => _selection.selectAll([for (final r in _shown) r.entryId]));
+    }
+    return true;
+  }
+
+  /// Whether this page is what the user looks at: its tab is the open one,
+  /// and neither its own navigator nor the app's has anything over it.
+  bool get _onTop {
+    if (!TickerMode.valuesOf(context).enabled) return false;
+    var at = context;
+    while (true) {
+      final route = ModalRoute.of(at);
+      if (route == null) return true;
+      if (!route.isCurrent) return false;
+      at = route.navigator!.context;
+    }
+  }
+
+  /// What can be done to the [rows] selected, in the order shown.
+  SelectionActions _selectionActions(
+    List<PlaylistTrack> rows, {
+    required bool Function(PlaylistTrack) canQueue,
+    required bool followed,
+  }) {
+    final downloadable = {
+      for (final r in rows)
+        if (r.track.source == 'yt' && !r.track.unavailable) r.track.id,
+    };
+    return (
+      onQueue: rows.any(canQueue) ? () => _queueAll(rows, canQueue) : null,
+      onPlaylist: () => showAddSongsToPlaylistsSheet(context, ref, [
+        for (final r in rows) r.track.id,
+      ]),
+      onDownload: downloadable.isEmpty
+          ? null
+          : () => _downloadSelected(downloadable),
+      onRemove: followed ? null : () => _removeSelected(rows),
+    );
+  }
+
+  Future<void> _downloadSelected(Set<String> trackIds) async {
+    final islands = Islands.of(context);
+    final downloads = ref.read(downloadRepositoryProvider);
+    unawaited(ref.read(notificationPermissionProvider)());
+    var queued = 0;
+    try {
+      for (final id in trackIds) {
+        if (await downloads.downloadTrack(id)) queued++;
+      }
+    } on DownloadDbException catch (e, s) {
+      AppLog.w('Downloading the selected songs failed', e, s);
+      islands.show("Couldn't download those songs", kind: IslandKind.failure);
+      return;
+    }
+    islands.show(
+      queued == 1 ? 'Downloading 1 song' : 'Downloading $queued songs',
+      kind: IslandKind.success,
+    );
+  }
+
+  Future<void> _removeSelected(List<PlaylistTrack> rows) async {
+    if (rows.length == 1) {
+      _clearSelection();
+      return _removeEntry(rows.single.entryId);
+    }
+    final ids = {for (final r in rows) r.entryId};
+    final islands = Islands.of(context);
+    final repo = _repo;
+    final all = _pending ?? ref.read(playlistTracksProvider(_id)).value;
+    setState(() {
+      _selection.clear();
+      _pending = [
+        for (final r in all ?? const <PlaylistTrack>[])
+          if (!ids.contains(r.entryId)) r,
+      ];
+    });
+    final List<String> removed;
+    switch (await repo.removeEntries(_id, ids.toList())) {
+      case Err():
+        if (mounted) setState(() => _pending = null);
+        islands.show("Couldn't remove those songs", kind: IslandKind.failure);
+        return;
+      case Ok(:final value):
+        removed = value;
+    }
+    if (removed.isEmpty) {
+      // Already gone (removed on another device).
+      if (mounted) setState(() => _pending = null);
+      return;
+    }
+    islands.show(
+      removed.length == 1
+          ? 'Removed 1 song'
+          : 'Removed ${removed.length} songs',
+      kind: IslandKind.success,
+      action: IslandAction(
+        label: 'Undo',
+        onPressed: () async {
+          if (await repo.restoreEntries(_id, removed) is Err) {
+            islands.show("Couldn't undo that", kind: IslandKind.failure);
+          }
+        },
+      ),
     );
   }
 
@@ -1726,9 +1918,17 @@ class _TrackRow extends ConsumerWidget {
     required this.onTap,
     required this.onLocate,
     required this.onRemove,
+    this.selected = false,
+    this.onSelectionMenu,
     this.reorderable = true,
     super.key,
   });
+
+  final bool selected;
+
+  /// Opens the selection's menu where it is right-clicked, in place of the
+  /// song's own; null unless this is one of several selected rows.
+  final ValueChanged<Offset>? onSelectionMenu;
 
   final String playlistId;
   final PlaylistTrack row;
@@ -1763,13 +1963,21 @@ class _TrackRow extends ConsumerWidget {
     final removed = row.status == 'removed_on_yt';
     final unavailable = track.unavailable;
     final dim = missing || removed || unavailable ? 0.45 : 1.0;
-    return Material(
+    final selectionMenu = onSelectionMenu;
+    final tile = Material(
       // The raised panel's colour, also while the row is dragged or swiped.
-      color: colors.surface,
+      color: selected
+          ? Color.alphaBlend(
+              colors.accent.withValues(alpha: 0.2),
+              colors.surface,
+            )
+          : colors.surface,
       child: Pressable(
         onTap: onTap,
         onLongPress: menu.onLongPress,
-        onSecondaryTapUp: menu.onSecondaryTapUp,
+        onSecondaryTapUp: selectionMenu == null
+            ? menu.onSecondaryTapUp
+            : (d) => selectionMenu(d.globalPosition),
         child: SizedBox(
           height: _rowHeight,
           child: Padding(
@@ -1841,6 +2049,7 @@ class _TrackRow extends ConsumerWidget {
                                 child: ArtistLink(
                                   text: track.artist,
                                   track: track,
+                                  onSelectingClick: onTap,
                                   style: TextStyle(
                                     color: colors.mutedText,
                                     fontSize: 12,
@@ -1895,6 +2104,8 @@ class _TrackRow extends ConsumerWidget {
         ),
       ),
     );
+    // Always there, so selecting a row doesn't rebuild it from scratch.
+    return Semantics(selected: selected ? true : null, child: tile);
   }
 }
 

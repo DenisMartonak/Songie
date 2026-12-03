@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -182,6 +185,28 @@ void main() {
     await tester.tap(find.byTooltip('Song options').first);
     await go(tester);
     expect(find.text('Remove from playlist'), findsNothing);
+  });
+
+  uiTest('songs selected in a followed playlist can be queued, not removed', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    try {
+      await signedIn();
+      await seed(tester);
+      final code = await densShare(tester);
+      await pump(tester, '/');
+      await followAndOpen(tester, code);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(find.text('Halo'));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await go(tester);
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(key('selection.queue'), findsOneWidget);
+      expect(key('selection.remove'), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   uiTest('opening a followed playlist checks for updates', (tester) async {

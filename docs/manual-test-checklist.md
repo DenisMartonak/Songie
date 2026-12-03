@@ -148,6 +148,7 @@ Themes and fonts
 From the task reviews
 - [ ] Outfit and JetBrains Mono show real bold weights.
 - [ ] Now Playing: dragging it down shows the app underneath; rotating the phone mid-drag and pressing Back mid-drag freeze nothing; the blur stays smooth while dragging (performance overlay).
+- [ ] Multi-select (SON-62, Windows and Linux), on a playlist: Ctrl+click, Shift+click and Ctrl+A select, Esc clears, a plain click plays; the bar at the bottom adds them to the queue or a playlist, downloads and removes them (one Undo puts all back where they were, and on a second signed-in device too). On a phone nothing changed.
 - [ ] Playlist page: the header is readable over a pale cover; long titles fit with Android's Large font; nothing sits under a side notch in landscape.
 - [ ] Shell: swiping the mini player skips; the bottom-nav icon bounces; the desktop scrubber and volume thicken on hover; sidebar hover shows on a light theme.
 - [ ] Themes: make, edit, export and import a theme that uses an imported font; a light theme looks right in dialogs and switches.

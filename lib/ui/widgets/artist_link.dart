@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/database.dart';
+import '../playlist/song_selection.dart' show selectingClick;
 import '../shell/adaptive_shell.dart' show phoneBreakpoint;
 import '../ytm/artist_lookup.dart';
 
@@ -26,6 +27,7 @@ class ArtistLink extends ConsumerStatefulWidget {
     this.style,
     this.maxLines = 1,
     this.suffix,
+    this.onSelectingClick,
     super.key,
   });
 
@@ -44,6 +46,10 @@ class ArtistLink extends ConsumerStatefulWidget {
   /// out like a single string.
   final String? suffix;
 
+  /// Runs instead of opening the artist on a Ctrl or Shift click, in a list
+  /// whose rows those select.
+  final VoidCallback? onSelectingClick;
+
   @override
   ConsumerState<ArtistLink> createState() => _ArtistLinkState();
 }
@@ -60,6 +66,8 @@ class _ArtistLinkState extends ConsumerState<ArtistLink> {
   }
 
   Future<void> _open() async {
+    final select = widget.onSelectingClick;
+    if (select != null && selectingClick) return select();
     if (_busy) return;
     _busy = true;
     try {
