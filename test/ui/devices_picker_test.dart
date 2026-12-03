@@ -152,6 +152,33 @@ void main() {
     expect(find.text('This device'), findsOneWidget);
   });
 
+  for (final (name, width) in [('menu', 1000.0), ('sheet', 400.0)]) {
+    testWidgets('the open $name follows the devices', (tester) async {
+      await pump(tester, width: width);
+      await open(tester);
+      expect(find.text('No other devices online'), findsOneWidget);
+
+      await join(_device('o', title: 'Some song', playing: true));
+      await flush(tester);
+      await settle(tester);
+      expect(find.text('No other devices online'), findsNothing);
+      expect(find.text('Device o'), findsOneWidget);
+      expect(find.text('Some song'), findsOneWidget);
+
+      await pick(tester, 'o');
+      await settle(tester);
+      expect(find.text('Playing on Device o'), findsOneWidget);
+
+      await open(tester);
+      hub.drop('o');
+      await flush(tester);
+      await settle(tester);
+      expect(find.byKey(const Key('devices.device.o')), findsNothing);
+      expect(find.text('No other devices online'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 30));
+    });
+  }
+
   testWidgets('this device offline lists only This device and No other '
       'devices online', (tester) async {
     await join(_device('o'));
@@ -339,7 +366,7 @@ void main() {
     await join(_device('o'));
     await pump(tester);
     await open(tester);
-    account.add(const SignedOut());
+    account.add(_signedIn('u2'));
     await flush(tester);
     await tester.pump(const Duration(seconds: 1));
     expect(find.byKey(const Key('devices.device.o')), findsOneWidget);

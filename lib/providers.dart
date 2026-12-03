@@ -2,7 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart'
-    show ImageProvider, NetworkImage, ResizeImage, ThemeData;
+    show
+        AppLifecycleListener,
+        ImageProvider,
+        NetworkImage,
+        ResizeImage,
+        ThemeData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:http/http.dart' as http;
@@ -16,6 +21,7 @@ import 'core/connectivity.dart';
 import 'core/log.dart';
 import 'innertube/yt_session_store.dart';
 import 'core/paths.dart';
+import 'core/realtime_lifecycle.dart';
 import 'core/result.dart';
 import 'data/database.dart';
 import 'data/settings_repository.dart';
@@ -697,6 +703,27 @@ final remoteHostFollowerProvider = Provider<void>((ref) {
   // Also keeps the online devices loaded, so the song and playlist menus
   // (opened on any screen, with no devices button mounted) can offer Play on.
   ref.listen(remoteDevicesProvider, (_, _) {}, fireImmediately: true);
+});
+
+/// Keeps the realtime connection (remote control, rooms, sync) while this
+/// device plays or is in a room, also in the background. `main()` listens to
+/// it once; it lives as long as the app.
+final realtimeLifecycleProvider = Provider<void>((ref) {
+  final player = ref.watch(playerServiceProvider);
+  final room = ref.watch(roomServiceProvider);
+  final lifecycle = RealtimeLifecycle(
+    socket: SupabaseRealtimeSocket(() => Supabase.instance.client.realtime),
+    busy: () => player.state.playing || room.status is! RoomIdle,
+  );
+  final app = AppLifecycleListener(onStateChange: lifecycle.onLifecycle);
+  final playerSub = player.states.listen((_) => lifecycle.update());
+  final roomSub = room.statuses.listen((_) => lifecycle.update());
+  ref.onDispose(() {
+    app.dispose();
+    unawaited(playerSub.cancel());
+    unawaited(roomSub.cancel());
+    lifecycle.dispose();
+  });
 });
 
 /// Controls another device; null signed out.

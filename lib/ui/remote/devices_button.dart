@@ -48,13 +48,9 @@ Future<void> showDevicesPicker(BuildContext context, WidgetRef ref) async {
   final container = ProviderScope.containerOf(context);
   final controller = container.read(remoteControllerProvider);
   if (controller == null) return;
-  final devices = container.read(remoteDevicesProvider).value ?? const [];
-  final link = container.read(remoteLinkProvider).value;
-  // In a room (hosting or guesting) this device controls no other one.
-  final inRoom = container.read(inRoomProvider);
   final choice = MediaQuery.sizeOf(context).width < phoneBreakpoint
-      ? await _sheet(context, devices, link?.device.deviceId, inRoom)
-      : await _popup(context, devices, link?.device.deviceId, inRoom);
+      ? await _sheet(context)
+      : await _popup(context);
   if (choice == null) return;
   // Another account (or none) since the picker opened: do nothing.
   if (container.read(remoteControllerProvider) != controller) return;
@@ -86,79 +82,86 @@ String? _subtitle(RemotePresence d, bool inRoom) => inRoom
     ? _inRoomHint
     : (d.playing ? d.title : null);
 
-Future<Object?> _sheet(
-  BuildContext context,
-  List<RemotePresence> devices,
-  String? linked,
-  bool inRoom,
-) {
+typedef _Picker = ({List<RemotePresence> devices, String? linked, bool inRoom});
+
+/// What the picker shows. Watched while it is open: devices come and go, and
+/// right after the app is opened the others aren't known yet (SON-51).
+_Picker _watchPicker(WidgetRef ref) => (
+  devices: ref.watch(remoteDevicesProvider).value ?? const [],
+  linked: ref.watch(remoteLinkProvider.select((l) => l.value?.device.deviceId)),
+  // In a room (hosting or guesting) this device controls no other one.
+  inRoom: ref.watch(inRoomProvider),
+);
+
+Future<Object?> _sheet(BuildContext context) {
   return showModalBottomSheet<Object>(
     context: context,
     useRootNavigator: true,
     useSafeArea: true,
     constraints: const BoxConstraints(maxWidth: 640),
-    builder: (sheet) {
-      final colors = Theme.of(sheet).extension<SongiesColors>()!;
-      return SingleChildScrollView(
-        key: const Key('devices.sheet'),
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              key: const Key('devices.thisDevice'),
-              leading: Icon(Icons.computer_rounded, color: colors.text),
-              title: Text('This device', style: TextStyle(color: colors.text)),
-              trailing: linked == null
-                  ? Icon(
-                      Icons.check_rounded,
-                      key: const Key('devices.thisDevice.check'),
-                      color: colors.accent,
-                    )
-                  : null,
-              onTap: () => Navigator.of(sheet).pop(_thisDevice),
-            ),
-            if (devices.isEmpty)
+    builder: (_) => Consumer(
+      builder: (sheet, ref, _) {
+        final (:devices, :linked, :inRoom) = _watchPicker(ref);
+        final colors = Theme.of(sheet).extension<SongiesColors>()!;
+        return SingleChildScrollView(
+          key: const Key('devices.sheet'),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               ListTile(
+                key: const Key('devices.thisDevice'),
+                leading: Icon(Icons.computer_rounded, color: colors.text),
                 title: Text(
-                  'No other devices online',
-                  style: TextStyle(color: colors.mutedText),
+                  'This device',
+                  style: TextStyle(color: colors.text),
                 ),
+                trailing: linked == null
+                    ? Icon(
+                        Icons.check_rounded,
+                        key: const Key('devices.thisDevice.check'),
+                        color: colors.accent,
+                      )
+                    : null,
+                onTap: () => Navigator.of(sheet).pop(_thisDevice),
               ),
-            for (final d in devices)
-              ListTile(
-                key: Key('devices.device.${d.deviceId}'),
-                enabled: _available(d, inRoom),
-                leading: Icon(Icons.devices_rounded, color: colors.text),
-                title: Text(
-                  d.name,
-                  style: TextStyle(
-                    color: _available(d, inRoom)
-                        ? colors.text
-                        : colors.mutedText,
+              if (devices.isEmpty)
+                ListTile(
+                  title: Text(
+                    'No other devices online',
+                    style: TextStyle(color: colors.mutedText),
                   ),
                 ),
-                subtitle: _subtitle(d, inRoom) == null
-                    ? null
-                    : Text(_subtitle(d, inRoom)!),
-                trailing: linked == d.deviceId
-                    ? Icon(Icons.check_rounded, color: colors.accent)
-                    : null,
-                onTap: () => Navigator.of(sheet).pop(d),
-              ),
-          ],
-        ),
-      );
-    },
+              for (final d in devices)
+                ListTile(
+                  key: Key('devices.device.${d.deviceId}'),
+                  enabled: _available(d, inRoom),
+                  leading: Icon(Icons.devices_rounded, color: colors.text),
+                  title: Text(
+                    d.name,
+                    style: TextStyle(
+                      color: _available(d, inRoom)
+                          ? colors.text
+                          : colors.mutedText,
+                    ),
+                  ),
+                  subtitle: _subtitle(d, inRoom) == null
+                      ? null
+                      : Text(_subtitle(d, inRoom)!),
+                  trailing: linked == d.deviceId
+                      ? Icon(Icons.check_rounded, color: colors.accent)
+                      : null,
+                  onTap: () => Navigator.of(sheet).pop(d),
+                ),
+            ],
+          ),
+        );
+      },
+    ),
   );
 }
 
-Future<Object?> _popup(
-  BuildContext context,
-  List<RemotePresence> devices,
-  String? linked,
-  bool inRoom,
-) {
+Future<Object?> _popup(BuildContext context) {
   final colors = Theme.of(context).extension<SongiesColors>()!;
   final box = context.findRenderObject()! as RenderBox;
   final overlay =
@@ -172,86 +175,116 @@ Future<Object?> _popup(
     box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
   );
 
-  PopupMenuItem<Object> row({
-    required Key key,
-    required Object value,
-    required String title,
-    String? subtitle,
-    bool enabled = true,
-    bool checked = false,
-    Key? checkKey,
-  }) => PopupMenuItem<Object>(
-    key: key,
-    value: value,
-    enabled: enabled,
-    child: Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: enabled ? colors.text : colors.mutedText,
-                ),
-              ),
-              if (subtitle != null)
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.mutedText, fontSize: 12),
-                ),
-            ],
-          ),
-        ),
-        if (checked) ...[
-          const SizedBox(width: 12),
-          Icon(
-            Icons.check_rounded,
-            key: checkKey,
-            size: 20,
-            color: colors.accent,
-          ),
-        ],
-      ],
-    ),
-  );
-
   return showMenu<Object>(
     context: context,
     useRootNavigator: true,
     position: RelativeRect.fromRect(anchor, Offset.zero & overlay.size),
     color: colors.surface,
-    items: [
-      row(
-        key: const Key('devices.thisDevice'),
-        value: _thisDevice,
-        title: 'This device',
-        checked: linked == null,
-        checkKey: const Key('devices.thisDevice.check'),
-      ),
-      if (devices.isEmpty)
-        PopupMenuItem<Object>(
-          enabled: false,
-          child: Text(
-            'No other devices online',
-            style: TextStyle(color: colors.mutedText),
-          ),
-        ),
-      for (final d in devices)
-        row(
-          key: Key('devices.device.${d.deviceId}'),
-          value: d,
-          title: d.name,
-          subtitle: _subtitle(d, inRoom),
-          enabled: _available(d, inRoom),
-          checked: linked == d.deviceId,
-        ),
-    ],
+    items: const [_PopupRows()],
   );
+}
+
+/// The menu's rows as one entry: showMenu takes its entries once, and these
+/// change while it is open.
+class _PopupRows extends PopupMenuEntry<Object> {
+  const _PopupRows();
+
+  @override
+  double get height => kMinInteractiveDimension;
+
+  @override
+  bool represents(Object? value) => false;
+
+  @override
+  State<_PopupRows> createState() => _PopupRowsState();
+}
+
+class _PopupRowsState extends State<_PopupRows> {
+  @override
+  Widget build(BuildContext context) =>
+      Consumer(builder: (context, ref, _) => _rows(context, _watchPicker(ref)));
+
+  Widget _rows(BuildContext context, _Picker picker) {
+    final (:devices, :linked, :inRoom) = picker;
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+
+    PopupMenuItem<Object> row({
+      required Key key,
+      required Object value,
+      required String title,
+      String? subtitle,
+      bool enabled = true,
+      bool checked = false,
+      Key? checkKey,
+    }) => PopupMenuItem<Object>(
+      key: key,
+      value: value,
+      enabled: enabled,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: enabled ? colors.text : colors.mutedText,
+                  ),
+                ),
+                if (subtitle != null)
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colors.mutedText, fontSize: 12),
+                  ),
+              ],
+            ),
+          ),
+          if (checked) ...[
+            const SizedBox(width: 12),
+            Icon(
+              Icons.check_rounded,
+              key: checkKey,
+              size: 20,
+              color: colors.accent,
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return ListBody(
+      children: [
+        row(
+          key: const Key('devices.thisDevice'),
+          value: _thisDevice,
+          title: 'This device',
+          checked: linked == null,
+          checkKey: const Key('devices.thisDevice.check'),
+        ),
+        if (devices.isEmpty)
+          PopupMenuItem<Object>(
+            enabled: false,
+            child: Text(
+              'No other devices online',
+              style: TextStyle(color: colors.mutedText),
+            ),
+          ),
+        for (final d in devices)
+          row(
+            key: Key('devices.device.${d.deviceId}'),
+            value: d,
+            title: d.name,
+            subtitle: _subtitle(d, inRoom),
+            enabled: _available(d, inRoom),
+            checked: linked == d.deviceId,
+          ),
+      ],
+    );
+  }
 }

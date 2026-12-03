@@ -490,10 +490,11 @@ Future<ProviderContainer> runSongies({
     ],
   );
   appContainer = container;
-  // Both listened to, not read: an unlistened provider is paused and would
-  // not follow the account.
+  // Listened to, not read: an unlistened provider is paused and would not
+  // follow the account.
   container.listen(cloudSyncFollowerProvider, (_, _) {});
   container.listen(remoteHostFollowerProvider, (_, _) {});
+  container.listen(realtimeLifecycleProvider, (_, _) {});
   container.listen(activityPublisherProvider, (_, _) {});
   container.listen(playlistSharingProvider, (_, _) {});
   // Reads two device-local settings only: no keyring, no network, no timer.

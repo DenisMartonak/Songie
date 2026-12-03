@@ -201,6 +201,8 @@ Future<AccountBackend> connectSupabase(
     publishableKey: kSupabasePublishableKey,
     httpClient: TimeoutClient(http.Client()),
     debug: false,
+    // RealtimeLifecycle does it: the connection stays while music plays.
+    realtimeLifecycleOptions: const RealtimeLifecycleOptions.manual(),
     authOptions: FlutterAuthClientOptions(
       localStorage: localStorage ?? SecureSessionStorage(marker: marker),
       pkceAsyncStorage: _NoAsyncStorage(),

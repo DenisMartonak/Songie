@@ -334,7 +334,9 @@ Two devices signed in to the same account (A and B), both on this build.
 - [ ] Play on / Add to queue on, from a song's menu, a playlist's ⋯ menu and a fresh YouTube Music search result (not yet in the library): the chosen device plays or queues it, even for a song added a moment ago. "Play on" starts at the song or the playlist's first song.
 - [ ] No Play on entries when no other device is online, when signed out, or for a device on an older build.
 - [ ] A local file the other device doesn't have is skipped there (the island on that device says so), and the rest plays.
-- [ ] Android in the background: the strip shows the device lost, and is back when the app is opened again.
+- [ ] Android playing in the background, screen off for 10 minutes or more (SON-51): the other device still lists it with its song, and can control it. Pause it from there and play again within 5 minutes: it answers.
+- [ ] Android in the background with nothing playing: gone from the other device's list after about 5 minutes (sooner if Android closes the app), and back when the app is opened again or starts playing.
+- [ ] The devices picker, left open, adds a device that comes online and drops one that goes.
 - [ ] The controller's own connection drops (Wi-Fi off on it): its strip shows the device lost and the picker shows only This device and "No other devices online"; Wi-Fi back within 15 s, it shows "Playing on <device>" again with the current state, even with the other device paused.
 - [ ] Phone, fresh start with nothing playing: the devices button is in Home's header; picking a device with an empty queue shows the mini player with "Connecting to <device>…", then "Playing on <device>".
 - [ ] "Play on <device>" from a menu shows the island "Playing on <device>"; "Add to queue on <device>" shows "Added to queue on <device>".

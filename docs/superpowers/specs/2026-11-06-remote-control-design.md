@@ -29,6 +29,8 @@ computer's playback, including its queue.
 A device is listed only while Songies runs on it. On Android a paused app
 in the background may lose its connection and appears again when opened.
 This is Android's process model, not a choice.
+A phone that plays (or is in a room) in the background stays listed; an idle
+one leaves after 5 minutes (`RealtimeLifecycle`, SON-51).
 
 ## How it is built
 
