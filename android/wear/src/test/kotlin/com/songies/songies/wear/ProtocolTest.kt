@@ -30,6 +30,24 @@ class ProtocolTest {
     }
 
     @Test
+    fun `volume and cover, which an older phone app doesn't tell`() {
+        val old = (decode(state, 0) as FromPhone.State).playback
+        assertEquals(0, old.volumeMax)
+        assertEquals("", old.art)
+        val p = (decode(
+            state.replace("\"speed\"", "\"art\":\"x.jpg\",\"vol\":4,\"volMax\":15,\"speed\""),
+            0,
+        ) as FromPhone.State).playback
+        assertEquals("x.jpg", p.art)
+        assertEquals(4, p.volume)
+        assertEquals(15, p.volumeMax)
+        val art = decode("""{"v":1,"type":"art","re":2,"data":"AQID"}""", 0) as FromPhone.Art
+        assertEquals(2, art.re)
+        assertEquals(listOf<Byte>(1, 2, 3), art.jpeg.toList())
+        assertNull(decode("""{"v":1,"type":"art","re":2,"data":"?"}""", 0))
+    }
+
+    @Test
     fun list() {
         val page = decode(
             """{"v":1,"type":"list","re":7,"parent":"playlists","offset":0,"total":2,"items":[

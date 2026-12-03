@@ -2,8 +2,9 @@
 
 A remote for Songies on the phone (SON-24), for Wear OS 3 and newer: Galaxy
 Watch 4 and later. It shows what plays, with play, pause, next and previous,
-and plays from your playlists and recently played songs. The sound comes from
-the phone.
+and plays from your playlists and recently played songs. The song's cover is
+behind the player, and turning the bezel or crown there changes the phone's
+media volume. The sound comes from the phone.
 
 The code is in `android/wear` (the watch) and `lib/watch` plus
 `WatchPlugin.kt` (the phone). The messages between them are described in

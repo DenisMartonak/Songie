@@ -1,6 +1,7 @@
 package com.songies.songies
 
 import android.content.Context
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -14,13 +15,16 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * `songies/watch` + `songies/watch/events`: messages with the Songies watch
  * app over Wear OS's Data Layer (SON-24). Dart reads and writes them
- * (lib/watch/watch_host.dart); this only carries them.
+ * (lib/watch/watch_host.dart); this only carries them, and reads and sets the
+ * phone's media volume for them.
  */
 class WatchPlugin(
     private val context: Context,
     messenger: BinaryMessenger,
 ) {
     private var sink: EventChannel.EventSink? = null
+
+    private val audio = context.getSystemService(AudioManager::class.java)
 
     init {
         MethodChannel(messenger, "songies/watch").setMethodCallHandler { call, result ->
@@ -30,6 +34,23 @@ class WatchPlugin(
                     val text = call.argument<String>("text")
                     if (node != null && text != null) send(context, node, text)
                     result.success(null)
+                }
+                "volume" -> result.success(
+                    listOf(
+                        audio.getStreamVolume(AudioManager.STREAM_MUSIC),
+                        audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                    ),
+                )
+                "setVolume" -> {
+                    val level = call.argument<Int>("level")
+                    try {
+                        // No flags: the phone's volume bar stays away.
+                        if (level != null) audio.setStreamVolume(AudioManager.STREAM_MUSIC, level, 0)
+                        result.success(null)
+                    } catch (e: SecurityException) {
+                        // Do not disturb may forbid it.
+                        result.error("denied", e.message, null)
+                    }
                 }
                 else -> result.notImplemented()
             }

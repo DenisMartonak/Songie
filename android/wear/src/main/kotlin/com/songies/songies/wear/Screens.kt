@@ -1,8 +1,13 @@
 package com.songies.songies.wear
 
+import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -27,11 +33,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.requestFocusOnHierarchyActive
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
@@ -50,6 +62,8 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
 import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -59,6 +73,9 @@ private val Accent = Color(0xFF1DB954)
 private const val PLAYER = "player"
 private const val LIBRARY = "library"
 private const val FOLDER = "folder"
+
+/** How far the bezel or crown turns for one step of volume. */
+private const val VOLUME_STEP_PX = 48f
 
 private val libraryItems = listOf(
     Item(FOLDER_PLAYLISTS, "Playlists", "", folder = true),
@@ -163,7 +180,37 @@ private fun Player(
             now = clock()
         }
     }
-    Box(Modifier.fillMaxSize(), Alignment.Center) {
+    // The bezel (or crown) turns the phone's volume, shown for a moment in the
+    // artist's place.
+    val haptics = LocalHapticFeedback.current
+    var turned by remember { mutableFloatStateOf(0f) }
+    var turns by remember { mutableIntStateOf(0) }
+    var showVolume by remember { mutableStateOf(false) }
+    LaunchedEffect(turns) {
+        if (turns == 0) return@LaunchedEffect
+        showVolume = true
+        delay(1500)
+        showVolume = false
+    }
+    val volume = Modifier
+        .onRotaryScrollEvent { e ->
+            if (p.volumeMax > 0) {
+                turned += e.verticalScrollPixels
+                // A bezel's click is one event well past this; a crown sends
+                // many small ones.
+                if (abs(turned) >= VOLUME_STEP_PX) {
+                    remote.turnVolume(if (turned > 0) 1 else -1)
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    turned = 0f
+                    turns++
+                }
+            }
+            true
+        }
+        .requestFocusOnHierarchyActive()
+        .focusable()
+    Box(volume.fillMaxSize(), Alignment.Center) {
+        if (p.loaded) Cover(remote)
         if (p.loaded && p.durationMs > 0) {
             CircularProgressIndicator(
                 progress = { p.progress(now) },
@@ -183,25 +230,32 @@ private fun Player(
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
             )
-            if (p.loaded && p.artist.isNotBlank()) {
+            if (showVolume) {
+                Text(
+                    "Volume ${(p.volume * 100f / p.volumeMax.coerceAtLeast(1)).roundToInt()}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                )
+            } else if (p.loaded && p.artist.isNotBlank()) {
                 Text(
                     p.artist,
                     Modifier.padding(horizontal = 10.dp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // Lighter than elsewhere: it is read on a cover.
+                    color = Color(0xFFE0E0E0),
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.height(6.dp))
+            val plain = IconButtonDefaults.iconButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val plain = IconButtonDefaults.iconButtonColors(
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                )
                 IconButton(onClick = remote::previous, enabled = p.loaded, colors = plain) {
                     Glyph(R.drawable.ic_previous, "Previous", 28)
                 }
@@ -219,9 +273,24 @@ private fun Player(
                     Glyph(R.drawable.ic_next, "Next", 28)
                 }
             }
-            IconButton(onClick = onLibrary) {
+            IconButton(onClick = onLibrary, colors = plain) {
                 Glyph(R.drawable.ic_library, "Library", 24)
             }
+        }
+    }
+}
+
+/** The song's cover over the whole screen, dimmed so white text reads on it. */
+@Composable
+private fun Cover(remote: Remote) {
+    val jpeg by remote.cover.collectAsState()
+    val image = remember(jpeg) {
+        jpeg?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap()
+    }
+    Crossfade(image, Modifier.fillMaxSize(), label = "cover") {
+        if (it != null) {
+            Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)))
         }
     }
 }

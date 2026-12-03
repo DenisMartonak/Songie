@@ -1,7 +1,14 @@
 package com.songies.songies.wear
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.os.Looper
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -10,20 +17,25 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performRotaryScrollInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -85,6 +97,83 @@ class ScreensTest {
         compose.onNodeWithContentDescription("Next").performClick()
         compose.mainClock.advanceTimeBy(500)
         assertEquals(listOf("toggle", "next"), phone.ops.filter { it != "hello" })
+    }
+
+    /** The phone's volume once [Remote] has sent its turns, on the looper's clock. */
+    private fun volumeSent(): Int {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2 * Remote.VOLUME_SEND_MS))
+        compose.waitForIdle()
+        return phone.volume
+    }
+
+    /** A bright cover, the hardest to read on. */
+    private fun brightCover(): ByteArray {
+        val b = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
+        val paint = Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, 400f, 400f,
+                intArrayOf(Color.YELLOW, Color.WHITE, Color.MAGENTA), null, Shader.TileMode.CLAMP,
+            )
+        }
+        Canvas(b).drawRect(0f, 0f, 400f, 400f, paint)
+        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+    }
+
+    @Test
+    fun `the cover is behind the player, dimmed`() {
+        phone.playing = false
+        phone.art = "a.jpg"
+        phone.covers["a.jpg"] = brightCover()
+        show()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitForIdle()
+        shot("cover")
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        // Left of the buttons: the cover shows, but white text still reads.
+        val c = image.getPixel(image.width / 8, image.height * 3 / 8)
+        val light = Color.luminance(c)
+        assertTrue("$light", light > 0.02f && light < 0.3f)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `turning the bezel changes the volume`() {
+        phone.playing = false
+        show()
+        val root = compose.onRoot()
+        root.performRotaryScrollInput { rotateToScrollVertically(100f) }
+        root.performRotaryScrollInput { rotateToScrollVertically(100f) }
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithText("Volume 47%").assertIsDisplayed()
+        shot("volume")
+        compose.waitForIdle()
+        assertEquals(7, volumeSent())
+        root.performRotaryScrollInput { rotateToScrollVertically(-100f) }
+        compose.mainClock.advanceTimeBy(3000)
+        compose.waitForIdle()
+        assertEquals(6, volumeSent())
+        // The artist is back.
+        compose.onNodeWithText("The Invented Band").assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `the bezel still works back from the library`() {
+        phone.playing = false
+        show()
+        compose.onNodeWithContentDescription("Library").performClick()
+        compose.waitForIdle()
+        compose.onRoot().performRotaryScrollInput { rotateToScrollVertically(100f) }
+        compose.waitForIdle()
+        assertEquals(5, volumeSent())
+        tap("Playlists")
+        tap("Road trip with a long name")
+        tap("Shuffle")
+        compose.onNodeWithText("Paper Lanterns").assertIsDisplayed()
+        compose.onRoot().performRotaryScrollInput { rotateToScrollVertically(100f) }
+        compose.mainClock.advanceTimeBy(3000)
+        compose.waitForIdle()
+        assertEquals(6, volumeSent())
     }
 
     @Test

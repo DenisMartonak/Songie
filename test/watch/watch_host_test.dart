@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,12 +12,14 @@ import 'package:songies/player/media_library.dart';
 import 'package:songies/player/player_inputs.dart';
 import 'package:songies/player/player_service.dart';
 import 'package:songies/player/track_resolver.dart';
+import 'package:songies/watch/device_volume.dart';
+import 'package:songies/watch/watch_covers.dart';
 import 'package:songies/watch/watch_host.dart';
 import 'package:songies/watch/watch_link.dart';
 
 import '../helpers/fake_audio_backend.dart';
 
-Track track(String id, {String? title}) => Track(
+Track track(String id, {String? title, String? art}) => Track(
   id: id,
   clock: '0000000000001-00000-dev',
   originDevice: 'dev',
@@ -26,6 +29,7 @@ Track track(String id, {String? title}) => Track(
   title: title ?? 'Title $id',
   artist: 'Artist $id',
   durationMs: 180000,
+  artworkRef: art,
   unavailable: false,
   searchText: '',
 );
@@ -88,6 +92,26 @@ class _Link implements WatchLink {
   ];
 }
 
+class _Volume implements DeviceVolume {
+  VolumeLevel? now = (level: 5, max: 15);
+
+  @override
+  Future<VolumeLevel?> read() async => now;
+
+  @override
+  Future<void> set(int level) async => now = (level: level, max: 15);
+}
+
+class _Covers implements WatchCovers {
+  final files = <String, Uint8List>{};
+
+  @override
+  bool has(String ref) => files.containsKey(ref);
+
+  @override
+  Future<Uint8List?> jpeg(String ref) async => files[ref];
+}
+
 class Rig {
   Rig(this.async) {
     player = PlayerService(backend, _Resolver());
@@ -97,6 +121,8 @@ class Rig {
       player: player,
       inputs: inputs,
       browser: MediaBrowser(library, player, inputs),
+      volume: volume,
+      covers: covers,
       now: () => DateTime(2026).add(async.elapsed),
     )..start();
   }
@@ -105,6 +131,8 @@ class Rig {
   final backend = FakeAudioBackend();
   final link = _Link();
   final library = _Library();
+  final volume = _Volume();
+  final covers = _Covers();
   late final PlayerService player;
   late final WatchHost host;
 
@@ -225,6 +253,61 @@ void main() {
     expect(r.player.state.playing, isTrue);
     r.say({'op': 'toggle'});
     expect(r.player.state.playing, isFalse);
+  });
+
+  watchTest("tells the phone's volume, and sets it", (r) {
+    r.say({'op': 'hello'});
+    expect(r.link.of('state').last, containsPair('vol', 5));
+    expect(r.link.of('state').last, containsPair('volMax', 15));
+    r.say({'op': 'volume', 'to': 9});
+    expect(r.volume.now?.level, 9);
+    // Out of range and nonsense.
+    r.say({'op': 'volume', 'to': 99});
+    expect(r.volume.now?.level, 15);
+    r.say({'op': 'volume', 'to': -1});
+    expect(r.volume.now?.level, 0);
+    r.say({'op': 'volume', 'to': 'loud'});
+    expect(r.volume.now?.level, 0);
+  });
+
+  watchTest('a phone whose volume is unknown leaves it out', (r) {
+    r.volume.now = null;
+    r.say({'op': 'hello'});
+    expect(r.link.of('state').single.containsKey('vol'), isFalse);
+  });
+
+  watchTest('tells the cover and sends it when asked', (r) {
+    r.covers.files['x.jpg'] = Uint8List.fromList([1, 2, 3]);
+    r.player.playQueue([track('a', art: 'x.jpg'), track('b', art: 'gone.jpg')]);
+    r.say({'op': 'hello'});
+    expect(r.link.of('state').last['art'], 'x.jpg');
+    r.say({'op': 'art', 'id': 3, 'ref': 'x.jpg'});
+    final art = r.link.of('art').single;
+    expect(art['re'], 3);
+    expect(base64Decode(art['data']! as String), [1, 2, 3]);
+
+    // Not on this phone (yet): not told, and an error when asked.
+    r.say({'op': 'next'});
+    expect(r.link.of('state').last.containsKey('art'), isFalse);
+    r.say({'op': 'art', 'id': 4, 'ref': 'gone.jpg'});
+    expect(r.link.of('error').single['re'], 4);
+  });
+
+  watchTest('only the playing song\'s cover is sent', (r) {
+    r.covers.files['../secret'] = Uint8List.fromList([1]);
+    r.player.playQueue([track('a', art: 'x.jpg')]);
+    r.say({'op': 'art', 'id': 5, 'ref': '../secret'});
+    expect(r.link.of('art'), isEmpty);
+    expect(r.link.of('error').single['re'], 5);
+  });
+
+  watchTest('a cover that arrives while a song plays is told', (r) {
+    r.player.playQueue([track('a')]);
+    r.say({'op': 'hello'});
+    r.covers.files['x.jpg'] = Uint8List.fromList([1]);
+    r.player.updateTrack(track('a', art: 'x.jpg'));
+    r.async.elapse(const Duration(milliseconds: 200));
+    expect(r.link.of('state').last['art'], 'x.jpg');
   });
 
   watchTest('a list that fails is answered with an error', (r) {

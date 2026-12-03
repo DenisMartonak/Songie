@@ -1,5 +1,6 @@
 package com.songies.songies.wear
 
+import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -21,6 +22,11 @@ data class Playback(
     val durationMs: Long,
     val speed: Double,
     val at: Long,
+    /** Names the cover; empty without one. */
+    val art: String = "",
+    /** The phone's media volume, up to [volumeMax]; that is 0 when not told. */
+    val volume: Int = 0,
+    val volumeMax: Int = 0,
 ) {
     /** How far the song is at [now], from 0 to 1; 0 without a known length. */
     fun progress(now: Long): Float {
@@ -41,6 +47,7 @@ data class Item(
 sealed interface FromPhone {
     data class State(val playback: Playback) : FromPhone
     data class Page(val re: Int, val offset: Int, val total: Int, val items: List<Item>) : FromPhone
+    class Art(val re: Int, val jpeg: ByteArray) : FromPhone
     data class Failed(val re: Int) : FromPhone
     data class Played(val re: Int, val ok: Boolean) : FromPhone
 
@@ -66,6 +73,9 @@ fun decode(text: String, now: Long): FromPhone? = try {
                     durationMs = j.getLong("dur"),
                     speed = j.optDouble("speed", 1.0),
                     at = now,
+                    art = j.optString("art"),
+                    volume = j.optInt("vol"),
+                    volumeMax = j.optInt("volMax"),
                 ),
             )
             "list" -> FromPhone.Page(
@@ -74,6 +84,7 @@ fun decode(text: String, now: Long): FromPhone? = try {
                 total = j.getInt("total"),
                 items = items(j.getJSONArray("items")),
             )
+            "art" -> FromPhone.Art(j.getInt("re"), Base64.getDecoder().decode(j.getString("data")))
             "error" -> FromPhone.Failed(j.getInt("re"))
             "played" -> FromPhone.Played(j.getInt("re"), j.getBoolean("ok"))
             "closed" -> FromPhone.Closed
@@ -82,6 +93,8 @@ fun decode(text: String, now: Long): FromPhone? = try {
     }
 } catch (_: JSONException) {
     null
+} catch (_: IllegalArgumentException) {
+    null // Not base64.
 }
 
 private fun items(a: JSONArray) = List(a.length()) { i ->

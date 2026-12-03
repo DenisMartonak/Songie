@@ -75,6 +75,77 @@ class RemoteTest {
     }
 
     @Test
+    fun `turning the volume shows at once and sends where it ends up`() = runTest {
+        val r = remote()
+        repeat(4) { r.turnVolume(1) }
+        assertEquals(9, r.playback.value?.volume)
+        // What the phone told before it heard of this doesn't move it back.
+        phone.tell()
+        runCurrent()
+        assertEquals(9, r.playback.value?.volume)
+        advanceTimeBy(500)
+        assertEquals(9, phone.volume)
+        assertTrue(phone.volumesSet.size <= 2)
+        // Later the phone's own buttons count again.
+        advanceTimeBy(2_000)
+        phone.volume = 3
+        phone.tell()
+        runCurrent()
+        assertEquals(3, r.playback.value?.volume)
+    }
+
+    @Test
+    fun `a long turn over a slow link ends where it was turned to`() = runTest {
+        val r = remote()
+        phone.sendTakesMs = 200
+        repeat(8) {
+            r.turnVolume(1)
+            advanceTimeBy(70)
+        }
+        advanceTimeBy(1_000)
+        assertEquals(13, phone.volume)
+    }
+
+    @Test
+    fun `the volume stays within the phone's range`() = runTest {
+        val r = remote()
+        r.turnVolume(-20)
+        assertEquals(0, r.playback.value?.volume)
+        r.turnVolume(99)
+        advanceTimeBy(500)
+        assertEquals(15, phone.volume)
+    }
+
+    @Test
+    fun `fetches each cover once, and drops it for a song without`() = runTest {
+        phone.art = "a.jpg"
+        phone.covers["a.jpg"] = byteArrayOf(1)
+        val r = remote()
+        assertEquals(listOf<Byte>(1), r.cover.value?.toList())
+        advanceTimeBy(31_000)
+        assertEquals(1, phone.ops.count { it == "art" })
+        phone.art = "b.jpg"
+        phone.covers["b.jpg"] = byteArrayOf(2)
+        phone.tell()
+        runCurrent()
+        assertEquals(listOf<Byte>(2), r.cover.value?.toList())
+        phone.art = ""
+        phone.tell()
+        runCurrent()
+        assertNull(r.cover.value)
+    }
+
+    @Test
+    fun `a cover that could not be had is asked for again`() = runTest {
+        phone.art = "a.jpg"
+        val r = remote()
+        assertNull(r.cover.value)
+        phone.covers["a.jpg"] = byteArrayOf(1)
+        advanceTimeBy(11_000)
+        assertEquals(listOf<Byte>(1), r.cover.value?.toList())
+    }
+
+    @Test
     fun `lists and plays`() = runTest {
         phone.folders["playlist/p"] = List(60) { Item("entry/p/$it", "Song $it", "", false) }
         phone.plays = { it == "entry/p/3" }

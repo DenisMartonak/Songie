@@ -27,6 +27,18 @@ class Remote(
     private val _playback = MutableStateFlow<Playback?>(null)
     val playback: StateFlow<Playback?> = _playback.asStateFlow()
 
+    private val _cover = MutableStateFlow<ByteArray?>(null)
+
+    /** The playing song's cover (a JPEG); the last one's until it is here. */
+    val cover: StateFlow<ByteArray?> = _cover.asStateFlow()
+
+    /** The [Playback.art] that [cover] is, or that is being fetched. */
+    private var coverArt = ""
+    private var fetching: Job? = null
+
+    private var turnedAt: Long? = null
+    private var sendingVolume: Job? = null
+
     private val waiting = mutableMapOf<Int, CompletableDeferred<FromPhone?>>()
     private var lastId = 0
     private var receiving: Job? = null
@@ -65,6 +77,46 @@ class Remote(
     fun next() = command("next")
     fun previous() = command("previous")
 
+    /** Turns the phone's volume by [steps]; shown at once. */
+    fun turnVolume(steps: Int) {
+        val p = _playback.value ?: return
+        if (p.volumeMax <= 0) return
+        turnedAt = clock()
+        _playback.value = p.copy(volume = (p.volume + steps).coerceIn(0, p.volumeMax))
+        // A turn is many steps: only where it has got to is sent, now and then.
+        if (sendingVolume?.isActive == true) return
+        sendingVolume = scope.launch {
+            var sent: Int? = null
+            while (true) {
+                delay(VOLUME_SEND_MS)
+                // Turned on while the last one was being sent: once more.
+                val to = _playback.value?.volume
+                if (to == null || to == sent) return@launch
+                if (!link.send(encode("volume", "to" to to))) {
+                    _connection.value = Connection.NO_PHONE
+                    return@launch
+                }
+                sent = to
+            }
+        }
+    }
+
+    private fun fetchCover(art: String) {
+        if (art == coverArt) return
+        coverArt = art
+        fetching?.cancel()
+        if (art.isEmpty()) {
+            _cover.value = null
+            return
+        }
+        fetching = scope.launch {
+            val jpeg = (ask("art", "ref" to art) as? FromPhone.Art)?.jpeg
+            _cover.value = jpeg
+            // The next state asks again.
+            if (jpeg == null) coverArt = ""
+        }
+    }
+
     /** [guess] shows at once; the phone's answer follows. */
     private fun command(op: String, guess: ((Playback) -> Playback)? = null) {
         val now = clock()
@@ -101,10 +153,17 @@ class Remote(
     private fun onMessage(text: String) {
         when (val m = decode(text, clock())) {
             is FromPhone.State -> {
-                _playback.value = m.playback
+                // Just turned here: the phone may not have heard of it yet.
+                val mine = _playback.value?.takeIf {
+                    turnedAt?.let { at -> clock() - at < VOLUME_HOLD_MS } == true
+                }
+                _playback.value =
+                    if (mine == null) m.playback else m.playback.copy(volume = mine.volume)
                 _connection.value = Connection.CONNECTED
+                fetchCover(m.playback.art)
             }
             is FromPhone.Page -> waiting.remove(m.re)?.complete(m)
+            is FromPhone.Art -> waiting.remove(m.re)?.complete(m)
             is FromPhone.Failed -> waiting.remove(m.re)?.complete(null)
             is FromPhone.Played -> waiting.remove(m.re)?.complete(m)
             FromPhone.Closed -> {
@@ -119,5 +178,7 @@ class Remote(
 
     companion object {
         const val ANSWER_WAIT_MS = 8_000L
+        const val VOLUME_SEND_MS = 100L
+        const val VOLUME_HOLD_MS = 1_500L
     }
 }

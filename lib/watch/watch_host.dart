@@ -6,6 +6,8 @@ import '../core/log.dart';
 import '../player/media_library.dart';
 import '../player/player_inputs.dart';
 import '../player/player_service.dart';
+import 'device_volume.dart';
+import 'watch_covers.dart';
 import 'watch_link.dart';
 
 /// The version of the messages below; both sides ignore any other. The watch
@@ -22,12 +24,17 @@ const int kWatchProtocol = 1;
 /// - `{op: bye}`: not any more;
 /// - `{op: list, id, parent, offset}`: one page of a folder ([MediaIds]);
 /// - `{op: play, id, item}`: play an item;
-/// - `{op: toggle | next | previous}`.
+/// - `{op: toggle | next | previous}`;
+/// - `{op: volume, to}`: sets the phone's media volume;
+/// - `{op: art, id, ref}`: the playing song's cover.
 ///
 /// To the watch:
 ///
 /// - `{type: state, loaded, title, artist, playing, buffering, pos, dur,
-///   speed}` (`pos` and `dur` in ms; a `dur` of 0 is unknown);
+///   speed, art?, vol?, volMax?}` (`pos` and `dur` in ms; a `dur` of 0 is
+///   unknown; `art` names the cover, when there is one; `vol` is the phone's
+///   media volume, from 0 to `volMax`);
+/// - `{type: art, re, data}`: the cover, a JPEG in base64;
 /// - `{type: list, re, parent, offset, total, items: [{id, title, detail,
 ///   folder}]}`, or `{type: error, re}`: the answers, with the asking `id`;
 /// - `{type: played, re, ok}`.
@@ -37,6 +44,8 @@ class WatchHost {
     required this._player,
     required this._inputs,
     required this._browser,
+    required this._volume,
+    required this._covers,
     this.subscription = const Duration(seconds: 25),
     this.debounce = const Duration(milliseconds: 120),
     this._now = DateTime.now,
@@ -46,6 +55,8 @@ class WatchHost {
   final PlayerService _player;
   final PlayerInputs _inputs;
   final MediaBrowser _browser;
+  final DeviceVolume _volume;
+  final WatchCovers _covers;
 
   /// How long a hello keeps the state coming.
   final Duration subscription;
@@ -112,6 +123,10 @@ class WatchHost {
           await _inputs.next();
         case 'previous':
           await _inputs.previous();
+        case 'volume':
+          await _setVolume(j['to']);
+        case 'art':
+          await _art(m.node, j);
         case 'list':
           await _list(m.node, j);
         case 'play':
@@ -120,6 +135,27 @@ class WatchHost {
     } catch (e, s) {
       AppLog.w('watch: ${j['op']} failed', e, s);
     }
+  }
+
+  Future<void> _setVolume(Object? to) async {
+    final now = await _volume.read();
+    if (to is! int || now == null) return;
+    await _volume.set(to.clamp(0, now.max));
+  }
+
+  Future<void> _art(String node, Map<Object?, Object?> j) async {
+    final re = j['id'];
+    if (re is! int) return;
+    final ref = _player.state.current?.artworkRef;
+    final jpeg = ref != null && ref == j['ref']
+        ? await _covers.jpeg(ref)
+        : null;
+    await _answer(
+      node,
+      jpeg == null
+          ? {'type': 'error', 're': re}
+          : {'type': 'art', 're': re, 'data': base64Encode(jpeg)},
+    );
   }
 
   Future<void> _list(String node, Map<Object?, Object?> j) async {
@@ -202,6 +238,7 @@ class WatchHost {
     return a.current?.id != b.current?.id ||
         a.current?.title != b.current?.title ||
         a.current?.artist != b.current?.artist ||
+        a.current?.artworkRef != b.current?.artworkRef ||
         a.playing != b.playing ||
         a.buffering != b.buffering ||
         a.duration != b.duration ||
@@ -210,10 +247,13 @@ class WatchHost {
   }
 
   Future<void> _tell(List<String> nodes) async {
+    final volume = await _volume.read();
     final s = _player.state;
     _told = s;
     _toldAt = _now();
     final t = s.current;
+    final art = t?.artworkRef;
+    final hasArt = art != null && _covers.has(art);
     final duration = s.duration?.inMilliseconds ?? t?.durationMs ?? 0;
     for (final node in nodes) {
       await _answer(node, {
@@ -226,6 +266,8 @@ class WatchHost {
         'pos': max(0, s.position.inMilliseconds),
         'dur': max(0, duration),
         'speed': s.speed,
+        if (hasArt) 'art': art,
+        if (volume != null) ...{'vol': volume.level, 'volMax': volume.max},
       });
     }
   }

@@ -99,6 +99,8 @@ import 'youtube/ytdlp_client.dart';
 import 'youtube/ytdlp_installer.dart';
 import 'youtube/ytdlp_runner.dart';
 import 'watch/watch_host.dart';
+import 'watch/device_volume.dart';
+import 'watch/watch_covers.dart';
 import 'watch/watch_link.dart';
 
 /// Dev-only: `--dart-define=SONGIES_FORCE_YTDLP=true` plays every stream
@@ -429,6 +431,8 @@ Future<ProviderContainer> runSongies({
   if (Platform.isAndroid) {
     WatchHost(
       link: AndroidWatchLink(),
+      volume: AndroidDeviceVolume(),
+      covers: ArtCacheCovers(artCache),
       player: player,
       inputs: inputs,
       browser: MediaBrowser(
