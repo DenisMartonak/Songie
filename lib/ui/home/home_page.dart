@@ -333,7 +333,7 @@ class _Header extends StatelessWidget {
           // Likewise the way to start or join a room.
           if (showSettings) RoomButton(iconSize: 24, color: colors.text),
           // Your profile (or Log in), next to Settings.
-          if (showSettings) const AccountButton(push: true),
+          if (showSettings) const AccountButton(),
           if (showSettings)
             IconButton(
               key: const Key('home.settings'),

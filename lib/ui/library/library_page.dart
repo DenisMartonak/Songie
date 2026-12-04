@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/result.dart';
 import '../../library/library_repository.dart';
 import '../../data/database.dart';
 import '../../data/settings_repository.dart';
@@ -10,14 +9,12 @@ import '../../providers.dart';
 import '../../theme/app_theme.dart';
 import '../motion/motion.dart';
 import '../widgets/app_menu.dart';
-import '../widgets/name_dialog.dart';
-import '../island/island_controller.dart';
-import '../island/island_host.dart';
 import '../widgets/playlist_art.dart';
 import '../ytm/ytm_nav.dart';
 import '../ytm/ytm_result_tiles.dart';
 import 'add_folder_flow.dart';
 import 'import_dialog.dart';
+import 'new_playlist.dart';
 
 /// Filter chips above the playlist list. Downloaded keeps the playlists
 /// downloaded on this device.
@@ -48,21 +45,7 @@ class LibraryPage extends ConsumerStatefulWidget {
 class _LibraryPageState extends ConsumerState<LibraryPage> {
   _Filter _filter = _Filter.all;
 
-  Future<void> _newPlaylist() async {
-    final name = await showPlaylistNameDialog(
-      context,
-      title: 'New playlist',
-      confirmLabel: 'Save',
-    );
-    if (name == null) return;
-    final result = await ref
-        .read(libraryRepositoryProvider)
-        .createPlaylist(name);
-    if (result is Err<String> && mounted) {
-      Islands.of(context)
-          .show("Couldn't create playlist", kind: IslandKind.failure);
-    }
-  }
+  Future<void> _newPlaylist() => createNewPlaylist(context, ref);
 
   Future<void> _addFolder() => addMusicFolder(context, ref);
 

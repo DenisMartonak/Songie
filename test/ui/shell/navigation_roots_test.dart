@@ -173,14 +173,15 @@ void main() {
       expect(find.byType(PlaylistPage), findsNothing);
     });
 
-    testWidgets('sidebar Search opens its root', (tester) async {
+    testWidgets('the sidebar search field opens the Search root', (
+      tester,
+    ) async {
       final router = await _pump(tester, desktop);
       router.go('/search/playlist/p1');
       await tester.pumpAndSettle();
       expect(find.byType(PlaylistPage), findsOneWidget);
 
-      await tapKey(tester, 'sidebar.home');
-      await tapKey(tester, 'sidebar.search');
+      await tapKey(tester, 'shell.search');
 
       expect(find.byType(SearchPage), findsOneWidget);
       expect(find.byType(PlaylistPage), findsNothing);

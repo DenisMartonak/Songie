@@ -1,38 +1,59 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../account/account_service.dart';
 import '../../library/library_repository.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/contrast.dart';
+import '../account/auth_screens.dart';
+import '../account/avatar.dart';
 import '../downloads/download_ring.dart';
 import '../downloads/downloads_sheet.dart';
+import '../friends/friend_dot.dart';
+import '../library/new_playlist.dart';
 import '../motion/equalizer_bars.dart';
 import '../motion/motion.dart';
+import '../playlist/playlist_view.dart' show playlistCountText;
 import '../widgets/playlist_art.dart';
 import 'go_tab.dart';
 
-/// The desktop sidebar: Home / Search, the playlist list and a
-/// Settings entry. 260 px wide, or a 72 px icon rail when [collapsed]. Rows
-/// highlight on hover; the selected row carries an accent bar on its left
-/// edge that slides between the rows of its group.
+/// The desktop sidebar, one panel: Home and the search field, the library's
+/// playlists, then your profile and Settings. 300 px wide, or a 72 px icon
+/// rail when [collapsed]. Rows highlight on hover; the open page's row is
+/// filled.
 class Sidebar extends ConsumerWidget {
   const Sidebar({
     required this.shell,
     required this.collapsed,
+    required this.searchField,
+    required this.onSearch,
     required this.onToggle,
     super.key,
   });
 
-  static const double expandedWidth = 260;
+  static const double expandedWidth = 300;
   static const double collapsedWidth = 72;
+
+  /// Shorter than this (a landscape phone with its keyboard up), the whole
+  /// panel scrolls.
+  static const double _minHeight = 320;
 
   final StatefulNavigationShell shell;
   final bool collapsed;
 
+  /// Shown under Home; the rail has a search button instead.
+  final Widget searchField;
+
+  /// The rail's search button.
+  final VoidCallback onSearch;
+
   /// Flips the user's collapse preference; null disables the button (the
-  /// shell holds the sidebar collapsed to make room for the lyrics panel).
+  /// shell holds the sidebar collapsed to make room for the right pane).
   final VoidCallback? onToggle;
 
   @override
@@ -43,31 +64,182 @@ class Sidebar extends ConsumerWidget {
     final current = shell.currentIndex;
     // Settings and your profile share Home's branch but are not Home.
     final onSettings = path == '/settings' || path.startsWith('/settings/');
-    final homeSelected = current == 0 && !onSettings && path != '/profile';
+    final onProfile = path == '/profile';
     final playlistSelected = playlists.indexWhere(
       (p) => path.endsWith('/playlist/${p.id}'),
     );
-    // On a playlist page only the playlist's row carries the accent bar.
+    // On a playlist page only the playlist's row is marked.
     final onListedPlaylist = playlistSelected >= 0;
-    final navSelected = onListedPlaylist
-        ? null
-        : homeSelected
-        ? 0
-        : current == 1
-        ? 1
-        : null;
-    final boxColor = Color.alphaBlend(
+    final homeSelected =
+        current == 0 && !onSettings && !onProfile && !onListedPlaylist;
+    final panelColor = Color.alphaBlend(
       Colors.white.withAlpha(10),
       Color.alphaBlend(Colors.black.withAlpha(90), colors.background),
     );
-    final boxRadius = BorderRadius.circular(colors.radius + 4);
+    final playingColor = ensureAccentContrast(colors.accent, panelColor);
+    final line = colors.text.withAlpha(20);
 
-    // A Material (not a plain coloured box) so ink effects show above the fill.
-    Widget box({required Widget child}) => Material(
-      color: boxColor,
-      borderRadius: boxRadius,
-      clipBehavior: Clip.antiAlias,
-      child: child,
+    final top = Padding(
+      padding: const EdgeInsets.all(8),
+      child: Column(
+        children: [
+          ExcludeFocus(
+            child: _NavItem(
+              key: const Key('sidebar.home'),
+              label: 'Home',
+              collapsed: collapsed,
+              selected: homeSelected,
+              icon: _svg(
+                homeSelected
+                    ? 'assets/icons/home_filled.svg'
+                    : 'assets/icons/home_outline.svg',
+                colors,
+              ),
+              onTap: () => goTab(shell, 0),
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (collapsed)
+            ExcludeFocus(
+              child: _NavItem(
+                key: const Key('sidebar.search'),
+                label: 'Search',
+                collapsed: true,
+                selected: current == 1 && !onListedPlaylist,
+                icon: _svg(
+                  current == 1
+                      ? 'assets/icons/search_bold.svg'
+                      : 'assets/icons/search.svg',
+                  colors,
+                ),
+                onTap: onSearch,
+              ),
+            )
+          else
+            // The one thing in the sidebar that takes focus.
+            searchField,
+        ],
+      ),
+    );
+
+    final toggle = IconButton(
+      key: const Key('sidebar.toggle'),
+      tooltip: collapsed ? 'Expand sidebar' : 'Collapse sidebar',
+      iconSize: 20,
+      color: colors.mutedText,
+      icon: Icon(collapsed ? Icons.chevron_right : Icons.chevron_left),
+      onPressed: onToggle,
+    );
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+      child: collapsed
+          ? Center(child: toggle)
+          : Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _LibraryHeading(
+                      selected: current == 2 && !onListedPlaylist,
+                      onTap: () => goTab(shell, 2),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('sidebar.newPlaylist'),
+                  tooltip: 'New playlist',
+                  iconSize: 20,
+                  color: colors.mutedText,
+                  icon: const Icon(Icons.add),
+                  onPressed: () => createNewPlaylist(context, ref),
+                ),
+                toggle,
+              ],
+            ),
+    );
+
+    final account = ref.watch(accountStateProvider).value;
+    final accountItem = _NavItem(
+      key: const Key('shell.account'),
+      label: account is SignedIn ? 'Profile' : 'Log in',
+      tooltip: accountTooltip(
+        account,
+        requestsWaiting: ref.watch(friendRequestsWaitingProvider),
+      ),
+      collapsed: collapsed,
+      selected: onProfile,
+      height: 48,
+      icon: const AccountAvatarWithDot(size: 32),
+      onTap: () => account is SignedIn
+          ? context.go('/profile')
+          : showAuthScreen(context, AuthStart.logIn),
+    );
+    final settingsItem = _NavItem(
+      key: const Key('sidebar.settings'),
+      label: 'Settings',
+      collapsed: true,
+      selected: onSettings,
+      icon: Icon(
+        onSettings ? Icons.settings : Icons.settings_outlined,
+        size: 20,
+        color: onSettings ? colors.text : colors.mutedText,
+      ),
+      onTap: () => context.go('/settings'),
+    );
+    final bottom = Padding(
+      padding: const EdgeInsets.all(8),
+      child: collapsed
+          ? Column(children: [accountItem, settingsItem])
+          : Row(
+              children: [
+                Expanded(child: accountItem),
+                const SizedBox(width: 4),
+                SizedBox(width: 40, child: settingsItem),
+              ],
+            ),
+    );
+
+    final panel = Column(
+      children: [
+        top,
+        Divider(height: 1, indent: 8, endIndent: 8, color: line),
+        // Buttons in the chrome must not take focus, or Space would re-press
+        // the last one clicked.
+        Expanded(
+          child: ExcludeFocus(
+            child: Column(
+              children: [
+                header,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: DownloadsIndicator(compact: collapsed),
+                ),
+                Expanded(
+                  child: ListView.builder(
+                    // The rail leaves the covers less room at the sides.
+                    padding: EdgeInsets.fromLTRB(
+                      collapsed ? 4 : 8,
+                      0,
+                      collapsed ? 4 : 8,
+                      8,
+                    ),
+                    itemCount: playlists.length,
+                    itemBuilder: (context, i) => _PlaylistRow(
+                      playlist: playlists[i],
+                      collapsed: collapsed,
+                      selected: i == playlistSelected,
+                      colors: colors,
+                      playingColor: playingColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Divider(height: 1, color: line),
+        ExcludeFocus(child: bottom),
+      ],
     );
 
     return SizedBox(
@@ -75,173 +247,78 @@ class Sidebar extends ConsumerWidget {
       width: collapsed ? collapsedWidth : expandedWidth,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-        child: Column(
-          children: [
-            box(
-              child: _SelectionTrack(
-                name: 'nav',
-                selected: navSelected,
-                extent: _NavItem.height,
-                top: 4,
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Column(
-                    children: [
-                      _NavItem(
-                        key: const Key('sidebar.home'),
-                        label: 'Home',
-                        collapsed: collapsed,
-                        selected: homeSelected,
-                        icon: SvgPicture.asset(
-                          homeSelected
-                              ? 'assets/icons/home_filled.svg'
-                              : 'assets/icons/home_outline.svg',
-                          width: 22,
-                          height: 22,
-                          colorFilter: _tint(colors, homeSelected),
-                        ),
-                        onTap: () => goTab(shell, 0),
-                      ),
-                      _NavItem(
-                        key: const Key('sidebar.search'),
-                        label: 'Search',
-                        collapsed: collapsed,
-                        selected: current == 1,
-                        icon: SvgPicture.asset(
-                          current == 1
-                              ? 'assets/icons/search_bold.svg'
-                              : 'assets/icons/search.svg',
-                          width: 22,
-                          height: 22,
-                          colorFilter: _tint(colors, current == 1),
-                        ),
-                        onTap: () => goTab(shell, 1),
-                      ),
-                    ],
-                  ),
-                ),
+        // A Material (not a plain coloured box) so ink effects show above the
+        // fill.
+        child: Material(
+          color: panelColor,
+          borderRadius: BorderRadius.circular(colors.radius + 4),
+          clipBehavior: Clip.antiAlias,
+          child: LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              primary: false,
+              child: SizedBox(
+                height: math.max(constraints.maxHeight, _minHeight),
+                child: panel,
               ),
             ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: box(
-                child: Column(
-                  children: [
-                    _SelectionTrack(
-                      name: 'library',
-                      selected: !collapsed && current == 2 && !onListedPlaylist
-                          ? 0
-                          : null,
-                      extent: _NavItem.height,
-                      top: 4,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
-                        child: Row(
-                          children: [
-                            if (!collapsed)
-                              Expanded(
-                                child: _NavItem(
-                                  key: const Key('sidebar.library'),
-                                  label: 'Library',
-                                  collapsed: false,
-                                  selected: current == 2,
-                                  icon: SvgPicture.asset(
-                                    current == 2
-                                        ? 'assets/icons/library_bold.svg'
-                                        : 'assets/icons/library.svg',
-                                    width: 22,
-                                    height: 22,
-                                    colorFilter: _tint(colors, current == 2),
-                                  ),
-                                  onTap: () => goTab(shell, 2),
-                                ),
-                              ),
-                            if (collapsed) const Spacer(),
-                            IconButton(
-                              key: const Key('sidebar.toggle'),
-                              tooltip: collapsed
-                                  ? 'Expand sidebar'
-                                  : 'Collapse sidebar',
-                              iconSize: 22,
-                              color: colors.mutedText,
-                              icon: Icon(
-                                collapsed
-                                    ? Icons.chevron_right
-                                    : Icons.chevron_left,
-                              ),
-                              onPressed: onToggle,
-                            ),
-                            if (collapsed) const Spacer(),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: DownloadsIndicator(compact: collapsed),
-                    ),
-                    Expanded(
-                      child: _SelectionTrack(
-                        name: 'playlists',
-                        selected: playlistSelected < 0
-                            ? null
-                            : playlistSelected,
-                        extent: _PlaylistRow.height,
-                        child: ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
-                          itemCount: playlists.length,
-                          itemBuilder: (context, i) => _PlaylistRow(
-                            playlist: playlists[i],
-                            collapsed: collapsed,
-                            selected: i == playlistSelected,
-                            colors: colors,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            box(
-              child: _SelectionTrack(
-                name: 'settings',
-                selected: onSettings ? 0 : null,
-                extent: _NavItem.height,
-                top: 4,
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: _NavItem(
-                    key: const Key('sidebar.settings'),
-                    label: 'Settings',
-                    collapsed: collapsed,
-                    selected: onSettings,
-                    icon: Icon(
-                      Icons.settings_outlined,
-                      size: 22,
-                      color: colors.mutedText,
-                    ),
-                    onTap: () => context.go('/settings'),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  static ColorFilter _tint(SongiesColors colors, bool selected) =>
-      ColorFilter.mode(
-        selected ? colors.text : colors.mutedText,
-        BlendMode.srcIn,
-      );
+  static Widget _svg(String asset, SongiesColors colors) => SvgPicture.asset(
+    asset,
+    width: 22,
+    height: 22,
+    colorFilter: ColorFilter.mode(colors.text, BlendMode.srcIn),
+  );
 }
 
-/// One icon + label row; icon only (with the label as tooltip) when collapsed.
-/// A null [onTap] renders it disabled.
+/// The small "LIBRARY" heading above the playlists; opens the Library page.
+class _LibraryHeading extends StatelessWidget {
+  const _LibraryHeading({required this.selected, required this.onTap});
+
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).extension<SongiesColors>()!;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Library',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        key: const Key('sidebar.library'),
+        borderRadius: BorderRadius.circular(colors.radius),
+        hoverColor: Colors.transparent,
+        onTap: onTap,
+        child: _HoverHighlight(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Text(
+              'LIBRARY',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: selected ? colors.text : colors.mutedText,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One icon + label row, filled when [selected]; icon only when [collapsed].
+/// The tooltip is [tooltip], else the label of a collapsed row.
 class _NavItem extends StatelessWidget {
   const _NavItem({
     required this.label,
@@ -249,67 +326,70 @@ class _NavItem extends StatelessWidget {
     required this.collapsed,
     required this.selected,
     required this.onTap,
+    this.tooltip,
+    this.height = 40,
     super.key,
   });
 
-  static const double height = 40;
-
   final String label;
+  final String? tooltip;
   final Widget icon;
   final bool collapsed;
   final bool selected;
-  final VoidCallback? onTap;
+  final double height;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<SongiesColors>()!;
-    final enabled = onTap != null;
-    final color = selected ? colors.text : colors.mutedText;
-    final row = SizedBox(
-      height: height,
-      child: Row(
-        mainAxisAlignment: collapsed
-            ? MainAxisAlignment.center
-            : MainAxisAlignment.start,
-        children: [
-          if (!collapsed) const SizedBox(width: 12),
-          icon,
-          if (!collapsed) ...[
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 13.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                ),
+    final radius = BorderRadius.circular(colors.radius);
+    final message = tooltip ?? (collapsed ? label : null);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: tooltip == null || tooltip == label ? label : '$label, $tooltip',
+      excludeSemantics: true,
+      // Excluding the child's semantics drops its tap too.
+      onTap: onTap,
+      child: Tooltip(
+        message: message ?? '',
+        triggerMode: message == null ? TooltipTriggerMode.manual : null,
+        child: InkWell(
+          borderRadius: radius,
+          hoverColor: Colors.transparent,
+          onTap: onTap,
+          child: _HoverHighlight(
+            child: Container(
+              height: height,
+              decoration: BoxDecoration(
+                color: selected ? colors.text.withAlpha(20) : null,
+                borderRadius: radius,
+              ),
+              child: Row(
+                mainAxisAlignment: collapsed
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.start,
+                children: [
+                  if (!collapsed) const SizedBox(width: 8),
+                  icon,
+                  if (!collapsed) ...[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.text,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-          ],
-        ],
-      ),
-    );
-
-    final message = collapsed ? label : null;
-    return Opacity(
-      opacity: enabled ? 1 : 0.5,
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        selected: selected,
-        label: label,
-        excludeSemantics: true,
-        child: Tooltip(
-          message: message ?? '',
-          triggerMode: message == null ? TooltipTriggerMode.manual : null,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(colors.radius),
-            hoverColor: Colors.transparent,
-            onTap: onTap,
-            child: _HoverHighlight(enabled: enabled, child: row),
           ),
         ),
       ),
@@ -323,18 +403,21 @@ class _PlaylistRow extends ConsumerWidget {
     required this.collapsed,
     required this.selected,
     required this.colors,
+    required this.playingColor,
   });
 
-  static const double height = 56;
+  static const double height = 60;
 
   final PlaylistSummary playlist;
   final bool collapsed;
   final bool selected;
   final SongiesColors colors;
 
+  /// The name's colour while the player plays from this playlist.
+  final Color playingColor;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final source = playlist.source == 'yt' ? 'YouTube' : 'Local';
     final isSource = ref.watch(
       playerStateProvider.select(
         (s) =>
@@ -348,7 +431,7 @@ class _PlaylistRow extends ConsumerWidget {
     Widget art = PlaylistArt(
       playlistId: playlist.id,
       coverRef: playlist.coverRef,
-      size: 40,
+      size: 44,
     );
     if (isSource && collapsed) {
       art = Stack(
@@ -407,21 +490,22 @@ class _PlaylistRow extends ConsumerWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: colors.text,
-                            fontSize: 13,
+                            color: isSource ? playingColor : colors.text,
+                            fontSize: 14,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
+                        const SizedBox(height: 2),
                         Row(
                           children: [
                             Flexible(
                               child: Text(
-                                '$source · ${playlist.trackCount}',
+                                playlistCountText(playlist.trackCount),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: colors.mutedText,
-                                  fontSize: 11,
+                                  fontSize: 12,
                                 ),
                               ),
                             ),
@@ -448,16 +532,11 @@ class _PlaylistRow extends ConsumerWidget {
 }
 
 /// A soft fill behind [child] while the mouse is over it, fading in and out
-/// over [Motion.quick]. Inert when not [enabled].
+/// over [Motion.quick].
 class _HoverHighlight extends StatefulWidget {
-  const _HoverHighlight({
-    required this.child,
-    this.enabled = true,
-    this.highlightKey,
-  });
+  const _HoverHighlight({required this.child, this.highlightKey});
 
   final Widget child;
-  final bool enabled;
 
   /// The key of the fill (an [AnimatedContainer]).
   final Key? highlightKey;
@@ -476,7 +555,6 @@ class _HoverHighlightState extends State<_HoverHighlight> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).extension<SongiesColors>()!;
-    final lit = _hovered && widget.enabled;
     return MouseRegion(
       onEnter: (_) => _setHovered(true),
       onExit: (_) => _setHovered(false),
@@ -484,140 +562,11 @@ class _HoverHighlightState extends State<_HoverHighlight> {
         key: widget.highlightKey,
         duration: Motion.of(context).quick,
         decoration: BoxDecoration(
-          color: colors.text.withAlpha(lit ? 13 : 0),
+          color: colors.text.withAlpha(_hovered ? 13 : 0),
           borderRadius: BorderRadius.circular(colors.radius),
         ),
         child: widget.child,
       ),
-    );
-  }
-}
-
-/// Draws the accent selection bar on the left edge of the [selected] row of
-/// a group of equal rows, each [extent] high, the first [top] below the top.
-/// When the selection moves within the group the bar slides there over
-/// [Motion.standard]; it appears and disappears in place. If the rows
-/// scroll, the bar follows them.
-class _SelectionTrack extends StatefulWidget {
-  const _SelectionTrack({
-    required this.name,
-    required this.selected,
-    required this.extent,
-    required this.child,
-    this.top = 0,
-  });
-
-  static const double _width = 3;
-
-  /// Names the bar's key: `sidebar.selectionBar.<name>`.
-  final String name;
-  final int? selected;
-  final double extent;
-  final double top;
-  final Widget child;
-
-  @override
-  State<_SelectionTrack> createState() => _SelectionTrackState();
-}
-
-class _SelectionTrackState extends State<_SelectionTrack>
-    with SingleTickerProviderStateMixin {
-  /// How far the rows have scrolled.
-  final _scroll = ValueNotifier<double>(0);
-  late final AnimationController _slide = AnimationController(
-    vsync: this,
-    value: 1,
-  );
-  late double _from = (widget.selected ?? 0).toDouble();
-  late double _to = _from;
-
-  /// The bar's row position, fractional while sliding.
-  double get _position =>
-      _from + (_to - _from) * Motion.standardCurve.transform(_slide.value);
-
-  @override
-  void didUpdateWidget(_SelectionTrack old) {
-    super.didUpdateWidget(old);
-    final selected = widget.selected;
-    if (selected == null || selected == old.selected) return;
-    if (old.selected == null) {
-      _from = _to = selected.toDouble();
-      _slide.value = 1;
-      return;
-    }
-    _from = _position;
-    _to = selected.toDouble();
-    _slide
-      ..duration = Motion.of(context).standard
-      ..forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _slide.dispose();
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = NotificationListener<ScrollMetricsNotification>(
-      onNotification: (n) {
-        if (n.depth == 0) _scroll.value = n.metrics.pixels;
-        return false;
-      },
-      child: NotificationListener<ScrollUpdateNotification>(
-        onNotification: (n) {
-          if (n.depth == 0) _scroll.value = n.metrics.pixels;
-          return false;
-        },
-        child: widget.child,
-      ),
-    );
-    final colors = Theme.of(context).extension<SongiesColors>()!;
-    final barHeight = widget.extent / 2;
-    // Always a Stack, so the rows (and their scroll position) survive the
-    // selection coming and going.
-    return Stack(
-      children: [
-        rows,
-        if (widget.selected != null)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: ClipRect(
-                child: AnimatedBuilder(
-                  animation: Listenable.merge([_slide, _scroll]),
-                  builder: (context, _) {
-                    final offset = _scroll.value;
-                    return Stack(
-                      children: [
-                        Positioned(
-                          key: Key('sidebar.selectionBar.${widget.name}'),
-                          left: 0,
-                          top:
-                              widget.top +
-                              _position * widget.extent +
-                              (widget.extent - barHeight) / 2 -
-                              offset,
-                          width: _SelectionTrack._width,
-                          height: barHeight,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: colors.accent,
-                              borderRadius: BorderRadius.circular(
-                                _SelectionTrack._width / 2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-      ],
     );
   }
 }

@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import '../../player/runtime_prompter.dart';
 import '../../providers.dart';
 import '../../theme/app_theme.dart';
-import '../account/avatar.dart';
 import '../downloads/downloads_banner.dart';
 import '../island/island_host.dart';
 import '../widgets/is_typing.dart';
@@ -16,6 +15,7 @@ import 'player_error_islands.dart';
 import 'right_pane.dart';
 import 'right_pane_state.dart';
 import 'runtime_prompt.dart';
+import 'shell_search_field.dart';
 import 'sidebar.dart';
 import 'title_bar.dart';
 
@@ -118,14 +118,19 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
 
   void _onQueryChanged(String query) {
     ref.read(searchQueryProvider.notifier).set(query);
-    if (widget.shell.currentIndex != _searchBranch) {
-      // Showing the Search page hands focus to its route a frame or two
-      // later; take it back so typing carries on in the field.
-      if (_searchFocus.hasFocus) {
-        _keepSearchFocusUntil = DateTime.now().add(_keepSearchFocusFor);
-      }
-      goTab(widget.shell, _searchBranch);
+    _openSearch(keepFocus: _searchFocus.hasFocus);
+  }
+
+  /// Shows the Search page itself, not a page opened from it. [keepFocus]
+  /// leaves the cursor in the search field.
+  void _openSearch({required bool keepFocus}) {
+    if (GoRouter.of(context).state.uri.path == '/search') return;
+    // Showing the Search page hands focus to its route a frame or two
+    // later; take it back so typing carries on in the field.
+    if (keepFocus) {
+      _keepSearchFocusUntil = DateTime.now().add(_keepSearchFocusFor);
     }
+    goTab(widget.shell, _searchBranch);
   }
 
   /// While set, a route taking focus gives it back to the search field.
@@ -146,7 +151,13 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     }
   }
 
+  /// Whether the last build showed the sidebar as a rail, without the field.
+  bool _railShown = false;
+
   void _focusSearch() {
+    // The rail has no field; the Search page then shows it on top. The focus
+    // request waits for the field when it isn't there yet.
+    if (_railShown) _openSearch(keepFocus: true);
     _searchFocus.requestFocus();
     _searchController.selection = TextSelection(
       baseOffset: 0,
@@ -168,6 +179,15 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     final chrome = Color.alphaBlend(
       Colors.black.withAlpha(90),
       colors.background,
+    );
+
+    // In the sidebar, or above the Search page while that is a rail.
+    final searchField = ShellSearchField(
+      controller: _searchController,
+      focusNode: _searchFocus,
+      onTap: () => _openSearch(keepFocus: true),
+      onChanged: _onQueryChanged,
+      onTapOutside: _rootFocus.requestFocus,
     );
 
     return Scaffold(
@@ -200,14 +220,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
             autofocus: true,
             child: Column(
               children: [
-                if (hasTitleBar)
-                  TitleBar(
-                    searchController: _searchController,
-                    searchFocus: _searchFocus,
-                    onQueryChanged: _onQueryChanged,
-                    onSubmitted: _onQueryChanged,
-                    onTapOutsideSearch: _rootFocus.requestFocus,
-                  ),
+                if (hasTitleBar) const TitleBar(),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, constraints) {
@@ -217,6 +230,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                       // closes or the window widens.
                       final squeezed = paneOpen && width < _roomyWidth;
                       final collapsed = _sidebarCollapsed || squeezed;
+                      _railShown = collapsed;
                       final sidebarWidth = collapsed
                           ? Sidebar.collapsedWidth
                           : Sidebar.expandedWidth;
@@ -238,12 +252,25 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                                   // Focusable, so Update and Dismiss can be
                                   // reached by keyboard.
                                   const DownloadsBanner(),
-                                  if (!hasTitleBar)
-                                    _SearchRow(
-                                      controller: _searchController,
-                                      focus: _searchFocus,
-                                      onChanged: _onQueryChanged,
-                                      onTapOutside: _rootFocus.requestFocus,
+                                  if (collapsed &&
+                                      widget.shell.currentIndex ==
+                                          _searchBranch)
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        16,
+                                        10,
+                                        16,
+                                        6,
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: ShellSearchField.maxWidth,
+                                          ),
+                                          child: searchField,
+                                        ),
+                                      ),
                                     ),
                                   Expanded(child: widget.shell),
                                 ],
@@ -255,19 +282,17 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Buttons in the chrome must not take focus, or
-                          // Space would re-press the last one clicked.
-                          ExcludeFocus(
-                            child: Sidebar(
-                              shell: widget.shell,
-                              collapsed: collapsed,
-                              onToggle: squeezed
-                                  ? null
-                                  : () => setState(
-                                      () => _sidebarCollapsed =
-                                          !_sidebarCollapsed,
-                                    ),
-                            ),
+                          Sidebar(
+                            shell: widget.shell,
+                            collapsed: collapsed,
+                            searchField: searchField,
+                            onSearch: _focusSearch,
+                            onToggle: squeezed
+                                ? null
+                                : () => setState(
+                                    () =>
+                                        _sidebarCollapsed = !_sidebarCollapsed,
+                                  ),
                           ),
                           Expanded(
                             child: overlay
@@ -300,55 +325,6 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// The search field at the top of the main pane, with the account avatar at
-/// its right end, for windows without a custom title bar.
-class _SearchRow extends StatelessWidget {
-  const _SearchRow({
-    required this.controller,
-    required this.focus,
-    required this.onChanged,
-    required this.onTapOutside,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focus;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onTapOutside;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).extension<SongiesColors>()!;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: ShellSearchField.maxWidth,
-                ),
-                child: ShellSearchField(
-                  controller: controller,
-                  focusNode: focus,
-                  onChanged: onChanged,
-                  onSubmitted: onChanged,
-                  onTapOutside: onTapOutside,
-                  colors: colors,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Not focusable, as the rest of the chrome.
-          const ExcludeFocus(child: AccountButton()),
-        ],
       ),
     );
   }

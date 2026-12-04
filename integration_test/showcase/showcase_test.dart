@@ -168,7 +168,11 @@ Future<void> typeSlowly(WidgetTester tester, Finder field, String text) async {
 /// Playlists & covers: the library with covers, picking songs for a new
 /// playlist, and the playlist with its own cover.
 Future<void> playlistsScene(WidgetTester tester, FrameRecorder rec) async {
-  await tapAndWait(tester, find.text('Library'), seconds: 1.5);
+  await tapAndWait(
+    tester,
+    find.byKey(const Key('sidebar.library')),
+    seconds: 1.5,
+  );
   await rec.shot('playlists', '1');
   await tapAndWait(tester, find.byTooltip('Add'), seconds: 0.8);
   await tapAndWait(tester, find.text('New playlist'), seconds: 0.8);
@@ -190,7 +194,11 @@ Future<void> playlistsScene(WidgetTester tester, FrameRecorder rec) async {
 
 /// Downloads: a playlist downloading, then done.
 Future<void> downloadsScene(WidgetTester tester, FrameRecorder rec) async {
-  await tapAndWait(tester, find.text('Library'), seconds: 1.5);
+  await tapAndWait(
+    tester,
+    find.byKey(const Key('sidebar.library')),
+    seconds: 1.5,
+  );
   await tapAndWait(tester, find.text('Sunday'), seconds: 2);
   await tapAndWait(
     tester,
@@ -210,8 +218,7 @@ Future<void> downloadsScene(WidgetTester tester, FrameRecorder rec) async {
 
 /// Search: songs for a query, then its albums.
 Future<void> searchScene(WidgetTester tester, FrameRecorder rec) async {
-  await tapAndWait(tester, find.text('Search'), seconds: 1.2);
-  // Desktop searches from the title bar.
+  // Desktop searches from the sidebar; tapping the field opens Search.
   final field = find.byKey(const Key('shell.search'));
   await waitFor(tester, field);
   await quietTap(tester, field);

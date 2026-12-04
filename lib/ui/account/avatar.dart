@@ -117,45 +117,56 @@ Color avatarColor(String username) {
   return HSLColor.fromAHSL(1, (hash % 360).toDouble(), 0.5, 0.42).toColor();
 }
 
-/// The account button (key `shell.account`): your avatar, opening your
-/// profile; signed out, a person icon opening Log in.
-class AccountButton extends ConsumerWidget {
-  const AccountButton({this.push = false, super.key});
+/// What the account entry does or whose it is, for its tooltip.
+String accountTooltip(AccountState? state, {required bool requestsWaiting}) =>
+    state is! SignedIn
+    ? 'Log in'
+    : requestsWaiting
+    ? '${state.profile.username} · friend requests waiting'
+    : state.profile.username;
 
-  /// Whether the profile opens on top of the current page (with Back), as
-  /// from Home on a phone, rather than in its place.
-  final bool push;
+/// The account's picture with the dot for waiting friend requests.
+class AccountAvatarWithDot extends StatelessWidget {
+  const AccountAvatarWithDot({required this.size, super.key});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      AccountAvatar(size: size),
+      const Positioned(top: -1, right: -1, child: FriendDot()),
+    ],
+  );
+}
+
+/// The account button in the phone's Home header (key `shell.account`): your
+/// avatar, opening your profile on top of the page; signed out, a person icon
+/// opening Log in. The desktop sidebar has its own entry.
+class AccountButton extends ConsumerWidget {
+  const AccountButton({super.key});
 
   static const double size = 28;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(accountStateProvider).value;
-    final waiting = ref.watch(friendRequestsWaitingProvider);
     return Tooltip(
-      message: state is! SignedIn
-          ? 'Log in'
-          : waiting
-          ? '${state.profile.username} · friend requests waiting'
-          : state.profile.username,
+      message: accountTooltip(
+        state,
+        requestsWaiting: ref.watch(friendRequestsWaitingProvider),
+      ),
       child: InkResponse(
         key: const Key('shell.account'),
         radius: size / 2 + 6,
-        onTap: () => state is! SignedIn
-            ? showAuthScreen(context, AuthStart.logIn)
-            : push
+        onTap: () => state is SignedIn
             ? context.push('/profile')
-            : context.go('/profile'),
+            : showAuthScreen(context, AuthStart.logIn),
         // Beside the Home header's buttons it takes their 48 px.
-        child: Padding(
-          padding: EdgeInsets.all(push ? 10 : 4),
-          child: const Stack(
-            clipBehavior: Clip.none,
-            children: [
-              AccountAvatar(size: size),
-              Positioned(top: -1, right: -1, child: FriendDot()),
-            ],
-          ),
+        child: const Padding(
+          padding: EdgeInsets.all(10),
+          child: AccountAvatarWithDot(size: size),
         ),
       ),
     );

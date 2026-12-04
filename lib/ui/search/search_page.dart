@@ -46,7 +46,7 @@ const Map<YtmSearchKind, String> ytmSearchTabs = {
 
 /// Songs and playlists matching `searchQueryProvider`: matches in the library
 /// first ("In your library"), then YouTube Music results in tabs. On a phone
-/// the page has its own field; on desktop the title-bar field writes the
+/// the page has its own field; on desktop the sidebar's field writes the
 /// query.
 ///
 /// Only the selected tab is fetched, once per query: tabs already opened for

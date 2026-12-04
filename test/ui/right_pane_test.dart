@@ -423,6 +423,20 @@ void main() {
       });
     }
 
+    uiTest('search still opens while the pane holds the sidebar collapsed', (
+      tester,
+    ) async {
+      await pumpApp(tester, size: const Size(800, 800));
+      await tap(tester, find.byKey(const Key('sidebar.search')));
+      expect(router.state.uri.path, '/search');
+      expect(tester.getSize(sidebar).width, Sidebar.collapsedWidth);
+      final field = tester.widget<TextField>(
+        find.byKey(const Key('shell.search')),
+      );
+      expect(field.focusNode!.hasFocus, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
     uiTest('a sidebar the user collapsed stays collapsed after the pane '
         'closes', (tester) async {
       await pumpApp(tester, size: const Size(800, 800));

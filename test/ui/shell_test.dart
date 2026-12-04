@@ -38,7 +38,6 @@ import 'package:songies/ui/shell/window_controls.dart';
 import 'package:songies/ui/island/island_host.dart';
 
 import 'package:songies/account/account_service.dart';
-import 'package:songies/ui/account/avatar.dart';
 
 import '../account/fake_account_backend.dart';
 import '../helpers/fake_audio_backend.dart';
@@ -571,17 +570,14 @@ void main() {
     const desktop = Size(1280, 800);
 
     testWidgets(
-      'shows a 46 px title bar with a 520 px search field, 260 px sidebar and 72 px player bar',
+      'shows a 46 px title bar, a 300 px sidebar with the search field and a 72 px player bar',
       (tester) async {
         await pumpApp(tester, desktop);
         expect(find.byType(DesktopShell), findsOneWidget);
         expect(find.byType(BottomNav), findsNothing);
         expect(find.byType(MiniPlayer), findsNothing);
         expect(tester.getSize(find.byKey(const Key('titleBar'))).height, 46);
-        final search = tester.getSize(find.byKey(const Key('shell.search')));
-        expect(search.height, 36);
-        expect(search.width, 520);
-        expect(tester.getSize(find.byKey(const Key('sidebar'))).width, 260);
+        expect(tester.getSize(find.byKey(const Key('sidebar'))).width, 300);
         expect(tester.getSize(find.byKey(const Key('playerBar'))).height, 72);
         // The sidebar lists them (Home shows the playlists too).
         final sidebar = find.byKey(const Key('sidebar'));
@@ -593,6 +589,10 @@ void main() {
           find.descendant(of: sidebar, matching: find.text('Road trip')),
           findsOneWidget,
         );
+        final search = find.byKey(const Key('shell.search'));
+        expect(search, findsOneWidget);
+        expect(find.descendant(of: sidebar, matching: search), findsOneWidget);
+        expect(find.byKey(const Key('shell.search.shortcut')), findsOneWidget);
       },
     );
 
@@ -613,17 +613,17 @@ void main() {
 
       await tester.tap(find.byKey(const Key('sidebar.toggle')));
       await tester.pumpAndSettle();
-      expect(tester.getSize(find.byKey(const Key('sidebar'))).width, 260);
+      expect(tester.getSize(find.byKey(const Key('sidebar'))).width, 300);
     });
 
     testWidgets('sidebar navigates', (tester) async {
       await pumpApp(tester, desktop);
 
-      await tester.tap(find.byKey(const Key('sidebar.search')));
+      await tester.tap(find.byKey(const Key('shell.search')));
       await tester.pumpAndSettle();
       expect(router.state.uri.path, '/search');
 
-      await tester.tap(find.text('Gym Mix'));
+      await tester.tap(find.byKey(const Key('sidebar.playlist.p1')));
       await tester.pumpAndSettle();
       expect(router.state.uri.path, '/library/playlist/p1');
       expect(find.byType(PlaylistPage), findsOneWidget);
@@ -667,25 +667,21 @@ void main() {
       expect(marked('sidebar.settings'), isTrue);
     });
 
-    testWidgets(
-      'typing in the title-bar search sets the query and opens Search',
-      (tester) async {
-        await pumpApp(tester, desktop);
-        await tester.enterText(
-          find.byKey(const Key('shell.search')),
-          'beyonce',
-        );
-        await tester.pumpAndSettle();
+    testWidgets('typing in the search field sets the query and opens Search', (
+      tester,
+    ) async {
+      await pumpApp(tester, desktop);
+      await tester.enterText(find.byKey(const Key('shell.search')), 'beyonce');
+      await tester.pumpAndSettle();
 
-        final container = ProviderScope.containerOf(
-          tester.element(find.byType(DesktopShell)),
-        );
-        expect(container.read(searchQueryProvider), 'beyonce');
-        expect(router.state.uri.path, '/search');
-      },
-    );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DesktopShell)),
+      );
+      expect(container.read(searchQueryProvider), 'beyonce');
+      expect(router.state.uri.path, '/search');
+    });
 
-    testWidgets('the title-bar X clears the query and stays on the page', (
+    testWidgets('the search X clears the query and stays on the page', (
       tester,
     ) async {
       await pumpApp(tester, desktop);
@@ -758,72 +754,125 @@ void main() {
     );
 
     testWidgets('without a custom title bar (wide Android) there is no title '
-        'bar, no window plugin use, and search moves to the main pane', (
+        'bar, no window plugin use and no shortcut badge; search works', (
       tester,
     ) async {
       await pumpApp(tester, desktop, customTitleBar: false);
       expect(find.byType(TitleBar), findsNothing);
       expect(find.byKey(const Key('window.close')), findsNothing);
       expect(window.maximizedQueried, isFalse);
-      // The search field is still there, below the top edge, and works.
+      expect(find.byKey(const Key('shell.search.shortcut')), findsNothing);
       final field = find.byKey(const Key('shell.search'));
-      expect(field, findsOneWidget);
       expect(
-        tester.getRect(field).left,
-        greaterThan(tester.getSize(find.byKey(const Key('sidebar'))).width),
+        find.descendant(of: find.byKey(const Key('sidebar')), matching: field),
+        findsOneWidget,
       );
       await tester.enterText(field, 'abc');
       await tester.pumpAndSettle();
       expect(router.state.uri.path, '/search');
     });
 
-    testWidgets('desktop top bar shows the avatar between search and the '
-        'window buttons; signed out, tapping opens Log in', (tester) async {
+    testWidgets('the account entry sits at the bottom of the sidebar beside '
+        'Settings; signed out, tapping opens Log in', (tester) async {
       await pumpApp(tester, desktop);
-      final avatar = find.byKey(const Key('shell.account'));
+      final account = find.byKey(const Key('shell.account'));
+      expect(account, findsOneWidget);
       expect(
-        find.descendant(of: find.byType(TitleBar), matching: avatar),
+        find.descendant(
+          of: find.byKey(const Key('sidebar')),
+          matching: account,
+        ),
         findsOneWidget,
       );
-      expect(
-        find.descendant(of: find.byKey(const Key('sidebar')), matching: avatar),
-        findsNothing,
+      final rect = tester.getRect(account);
+      final settings = tester.getRect(
+        find.byKey(const Key('sidebar.settings')),
       );
-      final rect = tester.getRect(avatar);
-      final search = tester.getRect(find.byKey(const Key('shell.search')));
-      final minimize = tester.getRect(find.byKey(const Key('window.minimize')));
-      expect(rect.left, greaterThan(search.right));
-      expect(rect.right, lessThanOrEqualTo(minimize.left));
-      expect(rect.center.dy, closeTo(minimize.center.dy, 1));
-      // Signed out: a person icon saying what it does.
+      expect(settings.left, greaterThanOrEqualTo(rect.right));
+      expect(settings.center.dy, closeTo(rect.center.dy, 1));
       expect(find.byTooltip('Log in'), findsOneWidget);
       expect(
         find.descendant(
-          of: avatar,
+          of: account,
           matching: find.byIcon(Icons.person_outline_rounded),
         ),
         findsOneWidget,
       );
 
-      await tester.tap(avatar);
+      await tester.tap(account);
       await tester.pumpAndSettle();
       expect(find.byType(AuthScreen), findsOneWidget);
-      expect(router.state.uri.path, isNot('/settings'));
     });
 
-    testWidgets('without a custom title bar the avatar sits at the end of the '
-        'search row', (tester) async {
-      await pumpApp(tester, desktop, customTitleBar: false);
-      final avatar = find.byKey(const Key('shell.account'));
-      expect(avatar, findsOneWidget);
-      expect(find.byType(AccountAvatar), findsOneWidget);
-      final rect = tester.getRect(avatar);
-      final search = tester.getRect(find.byKey(const Key('shell.search')));
-      expect(rect.left, greaterThan(search.right));
-      expect(rect.center.dy, closeTo(search.center.dy, 1));
-      // At the right end of the main pane (8 px gap, 16 px padding).
-      expect(rect.right, closeTo(desktop.width - 8 - 16, 1));
-    });
+    Future<void> ctrlK(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    bool searchFocused(WidgetTester tester) => tester
+        .widget<TextField>(find.byKey(const Key('shell.search')))
+        .focusNode!
+        .hasFocus;
+
+    for (final way in ['the search icon', 'Ctrl+K']) {
+      testWidgets('collapsed: $way opens Search with the field on top, ready '
+          'to type', (tester) async {
+        await pumpApp(tester, desktop);
+        await tester.tap(find.byKey(const Key('sidebar.toggle')));
+        await tester.pumpAndSettle();
+        final field = find.byKey(const Key('shell.search'));
+        expect(field, findsNothing);
+
+        if (way == 'Ctrl+K') {
+          await ctrlK(tester);
+        } else {
+          await tester.tap(find.byKey(const Key('sidebar.search')));
+          await tester.pumpAndSettle();
+        }
+        expect(router.state.uri.path, '/search');
+        expect(field, findsOneWidget);
+        expect(tester.getRect(field).left, greaterThan(72));
+        expect(searchFocused(tester), isTrue);
+        // The sidebar stays as the user left it.
+        expect(tester.getSize(find.byKey(const Key('sidebar'))).width, 72);
+
+        tester.testTextInput.enterText('abc');
+        await tester.pumpAndSettle();
+        expect(
+          ProviderScope.containerOf(tester.element(find.byType(DesktopShell)))
+              .read(searchQueryProvider),
+          'abc',
+        );
+
+        // Expanding moves the field, with its text, back to the sidebar.
+        await tester.tap(find.byKey(const Key('sidebar.toggle')));
+        await tester.pumpAndSettle();
+        expect(field, findsOneWidget);
+        expect(tester.getRect(field).right, lessThan(300));
+        expect(tester.widget<TextField>(field).controller!.text, 'abc');
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final collapsed in [false, true]) {
+      testWidgets('a very short window does not overflow the sidebar '
+          '(collapsed: $collapsed)', (tester) async {
+        await pumpApp(tester, desktop, customTitleBar: false);
+        if (collapsed) {
+          await tester.tap(find.byKey(const Key('sidebar.toggle')));
+          await tester.pumpAndSettle();
+        }
+        tester.view.physicalSize = const Size(800, 200);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(find.byKey(const Key('sidebar'))).height,
+          lessThan(200),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('title bar is present when the flag is on', (tester) async {
       await pumpApp(tester, desktop);
@@ -1029,75 +1078,48 @@ void main() {
       expect(fill, colors.text.withAlpha(20));
     });
 
-    testWidgets('on a playlist page only the playlist row has the bar', (
+    testWidgets('on a playlist page only the playlist row is marked', (
       tester,
     ) async {
       await pumpApp(tester, desktop);
-      await tester.tap(find.byKey(const Key('sidebar.library')));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const Key('sidebar.selectionBar.library')),
-        findsOneWidget,
-      );
+      bool marked(String key) =>
+          (tester.widget(find.byKey(Key(key))) as dynamic).selected as bool;
+      Color? fill() =>
+          (tester
+                      .widget<Container>(
+                        find.byKey(const Key('sidebar.fill.playlist.p1')),
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color;
+      expect(marked('sidebar.home'), isTrue);
+      expect(fill(), isNull);
 
-      await tester.tap(find.byKey(const Key('sidebar.playlist.p1')));
+      // Opened from Home, so Home's tab is the current one.
+      router.go('/home/playlist/p1');
       await tester.pumpAndSettle();
-      expect(router.state.uri.path, '/library/playlist/p1');
-      expect(
-        find.byKey(const Key('sidebar.selectionBar.playlists')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('sidebar.selectionBar.library')),
-        findsNothing,
-      );
-      expect(find.byKey(const Key('sidebar.selectionBar.nav')), findsNothing);
+      expect(marked('sidebar.home'), isFalse);
+      expect(fill(), isNotNull);
     });
 
-    testWidgets('the selection bar slides between sidebar rows', (
-      tester,
-    ) async {
+    testWidgets('rows show the song count only, and the playing playlist\'s '
+        'name is in the accent colour', (tester) async {
       await pumpApp(tester, desktop);
-      final bar = find.byKey(const Key('sidebar.selectionBar.nav'));
-      final homeTop = tester.getRect(bar).top;
-      expect(
-        tester.getRect(bar).center.dy,
-        closeTo(tester.getCenter(find.byKey(const Key('sidebar.home'))).dy, 1),
-      );
+      final row = find.byKey(const Key('sidebar.playlist.p1'));
+      Finder inRow(Finder f) => find.descendant(of: row, matching: f);
+      expect(inRow(find.textContaining('song')), findsOneWidget);
+      expect(inRow(find.textContaining('·')), findsNothing);
+      final colors = colorsOf(tester, Sidebar);
+      Color? name() =>
+          tester.widget<Text>(inRow(find.text('Gym Mix'))).style?.color;
+      expect(name(), colors.text);
 
-      await tester.tap(find.byKey(const Key('sidebar.search')));
+      unawaited(player.playQueue([track('a')], sourcePlaylistId: 'p1'));
       await tester.pump();
-      await tester.pump(Motion.standard ~/ 2);
-      final searchCentre = tester
-          .getCenter(find.byKey(const Key('sidebar.search')))
-          .dy;
-      final mid = tester.getRect(bar).center.dy;
-      expect(tester.getRect(bar).top, greaterThan(homeTop));
-      expect(mid, lessThan(searchCentre - 1));
-
+      await tester.pump();
+      expect(name(), isNot(colors.text));
+      unawaited(player.pause());
       await tester.pumpAndSettle();
-      expect(tester.getRect(bar).center.dy, closeTo(searchCentre, 1));
-
-      final rowElement = tester.element(
-        find.byKey(const Key('sidebar.playlist.p1')),
-      );
-      // A playlist takes the selection: the nav bar goes, its own appears.
-      await tester.tap(find.byKey(const Key('sidebar.playlist.p1')));
-      await tester.pumpAndSettle();
-      expect(bar, findsNothing);
-      final listBar = find.byKey(const Key('sidebar.selectionBar.playlists'));
-      expect(
-        tester.getRect(listBar).center.dy,
-        closeTo(
-          tester.getCenter(find.byKey(const Key('sidebar.playlist.p1'))).dy,
-          1,
-        ),
-      );
-      // The list was not rebuilt from scratch when the bar appeared.
-      expect(
-        tester.element(find.byKey(const Key('sidebar.playlist.p1'))),
-        same(rowElement),
-      );
     });
 
     testWidgets('volume slider sets the player volume', (tester) async {

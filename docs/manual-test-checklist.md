@@ -306,8 +306,9 @@ Phone (Android), desktop Linux and Windows. First do the one-time setup in `docs
 - [ ] Log in to an account whose email isn't confirmed yet: the app asks for the code.
 - [ ] Forgot password: a code arrives; the code and a new password log you in; the old password no longer works.
 - [ ] Change username: the new name shows at once and after a restart; a taken name is refused.
-- [ ] Change picture: it shows as a round picture in Settings and (desktop) in the top bar; after another change the old file is gone from the `avatars` bucket in the dashboard. Remove picture brings back the letter circle.
-- [ ] Desktop: the top-bar avatar sits right of the search field and left of the window buttons (or at the right end of the search row without the custom title bar), and opens Settings → Account; signed out it is a person icon with a "Log in" tooltip.
+- [ ] Change picture: it shows as a round picture in Settings and (desktop) in the sidebar; after another change the old file is gone from the `avatars` bucket in the dashboard. Remove picture brings back the letter circle.
+- [ ] Desktop: your picture and "Profile" sit at the bottom of the sidebar, with the Settings icon to the right, and open your profile; signed out it is a person icon with "Log in". In the collapsed sidebar only the icons show.
+- [ ] Desktop: Ctrl+K puts the cursor in the sidebar's search field; with the sidebar collapsed (also when an open right pane holds it collapsed) it opens Search with the field on top, ready to type.
 - [ ] Log out, then restart: still signed out. Log in, then restart: still signed in.
 - [ ] Airplane mode (or the Supabase project paused): the app starts and plays music; account actions say "Couldn't reach the server. Check your connection."
 - [ ] Delete account: the confirmation reads "Delete your account? Your username, picture and synced library in the cloud are removed, and your other devices stop syncing. Your music on this device stays."; afterwards you're signed out, your library is untouched, the user is gone from Authentication → Users, and the username can be signed up again.
