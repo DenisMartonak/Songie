@@ -186,6 +186,13 @@ const kLibraryCards = 'library_cards';
 /// `playlist_sort:<playlist id>`. Device-local.
 const kPlaylistSortPrefix = 'playlist_sort:';
 
+/// The desktop mini player's look (a `MiniPlayerStyle` name). Device-local.
+const kMiniPlayerStyle = 'mini_player_style';
+
+/// Where the mini player was last on the screen, as `x,y` (Windows only).
+/// Device-local.
+const kMiniPlayerPosition = 'mini_player_position';
+
 /// The lyrics' font family (SON-11); unset means the theme's. Device-local.
 const kLyricsFont = 'lyrics_font';
 

@@ -82,6 +82,8 @@ import 'sync/cloud/cloud_remote.dart';
 import 'sync/cloud/cloud_sync.dart';
 import 'theme/font_service.dart';
 import 'theme/theme_repository.dart';
+import 'ui/mini_player/mini_player_host.dart' show PopupTracker;
+import 'ui/mini_player/mini_window.dart' show kMinWindowSize;
 import 'ui/account/account_dialogs.dart' show askMergeOrStartEmpty;
 import 'ui/library/import_dialog.dart';
 import 'youtube/android_ytdlp_runner.dart';
@@ -414,7 +416,8 @@ Future<ProviderContainer> runSongies({
     startSync: cloudSync.start,
   );
 
-  final router = buildRouter(navigatorKey: navigatorKey);
+  final popups = PopupTracker();
+  final router = buildRouter(navigatorKey: navigatorKey, observers: [popups]);
   try {
     final controls = await MediaControlsBinding.create(
       player,
@@ -532,7 +535,11 @@ Future<ProviderContainer> runSongies({
   runApp(
     UncontrolledProviderScope(
       container: container,
-      child: SongiesApp(router: router, checkForUpdates: checkForUpdates),
+      child: SongiesApp(
+        router: router,
+        popups: popups,
+        checkForUpdates: checkForUpdates,
+      ),
     ),
   );
 
@@ -641,7 +648,7 @@ void _deleteLeftoverCookies(Directory dir) {
 Future<void> _initDesktopWindow() async {
   await windowManager.ensureInitialized();
   const options = WindowOptions(
-    minimumSize: Size(900, 600),
+    minimumSize: kMinWindowSize,
     titleBarStyle: TitleBarStyle.hidden,
   );
   await windowManager.waitUntilReadyToShow(options, () async {

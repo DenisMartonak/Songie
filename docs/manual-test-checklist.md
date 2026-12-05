@@ -378,6 +378,17 @@ Two accounts (A and B) on two devices: a desktop and an Android phone, both on t
 - [ ] Remote control: a device in a room is greyed in the other devices' pickers with "In a Listen together room".
 - [ ] No emoji anywhere in these screens; the strip uses the headphones icon and the room button the people icon.
 
+## Desktop mini player
+
+- [ ] Windows and Linux: with a song playing, the player bar's mini player button and Ctrl+M shrink the window to the cover and the name; the music doesn't stop. Without a song the button is off.
+- [ ] Under the mouse the controls show: previous, play/pause, next, the seek bar, Back to Songies and the X. They go when the mouse leaves.
+- [ ] Dragging the cover or the name moves the window anywhere, also to a second monitor; dragging the seek bar seeks and doesn't move it.
+- [ ] Back, Ctrl+M and a double-click bring the big window back at its old size, on the same page, scrolled as it was; also from maximized, and from full-screen Now Playing.
+- [ ] Settings → Appearance → Mini player: Slim bar is used the next time it opens, also after a restart.
+- [ ] Neither style can be resized; the cover is square, with no empty edge (also at 125 % and 150 % display scaling).
+- [ ] Windows: it stays above other windows, and the big window no longer does. It opens at the bottom right the first time, then where it was left, also after a restart; with that monitor unplugged, at the bottom right again.
+- [ ] Opening a shared room link while it is open brings the big window back with the question.
+
 ## Known follow-ups
 
 - Remove `dependency_overrides: flutter_rust_bridge` once smtc_windows is rebuilt against frb ≥ 2.13.

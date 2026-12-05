@@ -27,13 +27,17 @@ const String nowPlayingLocation = '/now-playing';
 /// Builds the app's router: Home / Search / Library branches inside the shell,
 /// and full-screen Now Playing and Settings above it. [navigatorKey] gives
 /// `main()` a context for dialogs opened from outside the widget tree (links
-/// shared into the app).
+/// shared into the app); [observers] watch the root navigator.
 ///
 /// Transitions: switching tabs fades through, pages pushed inside a branch
 /// (playlists, Settings) move along a shared horizontal axis, and Now Playing
 /// slides up (see [nowPlayingPage]). With reduced motion they are instant.
-GoRouter buildRouter({GlobalKey<NavigatorState>? navigatorKey}) => GoRouter(
+GoRouter buildRouter({
+  GlobalKey<NavigatorState>? navigatorKey,
+  List<NavigatorObserver>? observers,
+}) => GoRouter(
   navigatorKey: navigatorKey,
+  observers: observers,
   initialLocation: '/home',
   routes: [
     StatefulShellRoute(

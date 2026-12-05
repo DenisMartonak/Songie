@@ -8,6 +8,7 @@ import 'core/log.dart';
 import 'providers.dart';
 import 'theme/theme_service.dart';
 import 'ui/island/island_host.dart';
+import 'ui/mini_player/mini_player_host.dart';
 import 'ui/motion/motion.dart';
 import 'ui/update/update_dialog.dart';
 import 'update/update_controller.dart';
@@ -15,11 +16,15 @@ import 'update/update_controller.dart';
 class SongiesApp extends ConsumerStatefulWidget {
   const SongiesApp({
     required this.router,
+    this.popups,
     this.checkForUpdates = false,
     super.key,
   });
 
   final GoRouter router;
+
+  /// Watches [router]'s dialogs, for the mini player.
+  final PopupTracker? popups;
 
   /// Runs the once-per-run update check 3 s after the first frame (`main()`
   /// turns it on; tests leave it off so nothing reaches the network).
@@ -117,7 +122,11 @@ class _SongiesAppState extends ConsumerState<SongiesApp> {
       builder: (context, child) => MotionScope(
         child: _ThemeScope(
           theme: theme,
-          child: IslandHost(child: child!),
+          child: MiniPlayerHost(
+            popups: widget.popups,
+            navigation: widget.router.routerDelegate,
+            child: IslandHost(child: child!),
+          ),
         ),
       ),
     );

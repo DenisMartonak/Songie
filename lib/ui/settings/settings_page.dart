@@ -17,6 +17,7 @@ import '../library/add_folder_flow.dart';
 import '../motion/motion.dart';
 import '../now_playing/wave_background.dart' show movingBackgroundProvider;
 import '../bug_report/bug_report_form.dart';
+import 'mini_player_settings.dart';
 import '../update/update_dialog.dart';
 import '../island/island_controller.dart';
 import '../island/island_host.dart';
@@ -558,6 +559,7 @@ class AppearanceSection extends ConsumerWidget {
                     .read(settingsRepositoryProvider)
                     .setBool(kMovingPlayerBackground, v),
         ),
+        const MiniPlayerSetting(),
       ],
     );
   }

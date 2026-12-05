@@ -10,7 +10,8 @@ import '../../providers.dart';
 import '../../remote/remote_controller.dart' show kRemoteUnknownSource;
 import '../../router.dart';
 import '../../theme/app_theme.dart';
-import '../motion/motion.dart';
+import '../mini_player/mini_player_mode.dart';
+import '../mini_player/mini_window.dart' show kMinWindowSize;
 import '../remote/devices_button.dart';
 import '../remote/remote_strip.dart';
 import '../../room/room_protocol.dart' show RoomRole;
@@ -21,8 +22,8 @@ import '../equalizer/equalizer_panel.dart';
 import '../widgets/artist_link.dart';
 import '../widgets/artwork.dart';
 import '../widgets/favorite_star.dart';
+import '../widgets/hover_slider.dart';
 import '../widgets/song_menu.dart';
-import '../widgets/steady_track_shape.dart';
 import 'right_pane_state.dart';
 
 /// The desktop's bottom player bar, 72 px high: the current track on the left;
@@ -387,7 +388,7 @@ class _ScrubberState extends ConsumerState<_Scrubber> {
           ),
           const SizedBox(width: _timeGap),
           Expanded(
-            child: _HoverSlider(
+            child: HoverSlider(
               sliderKey: const Key('playerBar.scrubber'),
               dragging: _drag != null,
               theme: SliderTheme.of(context).copyWith(
@@ -435,6 +436,9 @@ class _QueueAndVolume extends ConsumerWidget {
     final volume = ref.watch(
       playerViewStateProvider.select((s) => s.value?.volume ?? 1.0),
     );
+    final hasTrack = ref.watch(
+      playerViewStateProvider.select((s) => s.value?.current != null),
+    );
     final open = ref.watch(rightPaneOpenProvider) == true;
     final content = ref.watch(rightPaneContentProvider);
     final lyricsShown = open && content == RightPaneContent.lyrics;
@@ -466,12 +470,27 @@ class _QueueAndVolume extends ConsumerWidget {
         ),
         const EqualizerButton(key: Key('playerBar.equalizer')),
         const DevicesButton(),
+        // A tiled window can be narrower than Songies asks for; there is no
+        // room then, and Ctrl+M still works.
+        if (ref.watch(hasCustomTitleBarProvider) &&
+            MediaQuery.sizeOf(context).width >= kMinWindowSize.width)
+          IconButton(
+            key: const Key('playerBar.miniPlayer'),
+            tooltip: 'Mini player (Ctrl+M)',
+            iconSize: 20,
+            color: colors.mutedText,
+            disabledColor: colors.mutedText.withAlpha(90),
+            icon: const Icon(Icons.picture_in_picture_alt_rounded),
+            onPressed: hasTrack
+                ? ref.read(miniPlayerOpenProvider.notifier).open
+                : null,
+          ),
         // The volume gives way first in narrow desktop windows (a signed-in
         // bar has three buttons here): its icon, then the slider itself.
         Flexible(
           child: LayoutBuilder(
             builder: (context, box) {
-              final slider = _HoverSlider(
+              final slider = HoverSlider(
                 sliderKey: const Key('playerBar.volume'),
                 theme: SliderTheme.of(context).copyWith(
                   activeTrackColor: colors.text,
@@ -513,82 +532,6 @@ class _QueueAndVolume extends ConsumerWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// A slider whose track thickens from 4 to 6 px, and whose thumb appears,
-/// while the mouse is over it (or it is being dragged); one [Motion.quick]
-/// transition each way.
-class _HoverSlider extends StatefulWidget {
-  const _HoverSlider({
-    required this.theme,
-    required this.value,
-    required this.onChanged,
-    this.onChangeEnd,
-    this.dragging = false,
-    this.sliderKey,
-  });
-
-  static const double _restTrack = 4;
-  static const double _hoverTrack = 6;
-  static const double _thumbRadius = 6;
-
-  /// Colours and shapes; track height and thumb are set here.
-  final SliderThemeData theme;
-  final double value;
-  final ValueChanged<double>? onChanged;
-  final ValueChanged<double>? onChangeEnd;
-
-  /// Keeps the hover look while a drag is in progress.
-  final bool dragging;
-
-  /// The key of the [Slider] inside.
-  final Key? sliderKey;
-
-  @override
-  State<_HoverSlider> createState() => _HoverSliderState();
-}
-
-class _HoverSliderState extends State<_HoverSlider> {
-  bool _hovered = false;
-
-  void _setHovered(bool hovered) {
-    if (hovered != _hovered) setState(() => _hovered = hovered);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final lifted = _hovered || widget.dragging;
-    return MouseRegion(
-      onEnter: (_) => _setHovered(true),
-      onExit: (_) => _setHovered(false),
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: lifted ? 1 : 0),
-        duration: Motion.of(context).quick,
-        builder: (context, t, _) => SliderTheme(
-          data: widget.theme.copyWith(
-            trackHeight:
-                _HoverSlider._restTrack +
-                (_HoverSlider._hoverTrack - _HoverSlider._restTrack) * t,
-            thumbShape: RoundSliderThumbShape(
-              enabledThumbRadius: _HoverSlider._thumbRadius * t,
-              disabledThumbRadius: 0,
-              elevation: 0,
-              pressedElevation: 0,
-            ),
-            overlayShape: SliderComponentShape.noOverlay,
-            // The bar keeps its length when the thumb appears.
-            trackShape: const SteadyTrackShape(),
-          ),
-          child: Slider(
-            key: widget.sliderKey,
-            value: widget.value,
-            onChanged: widget.onChanged,
-            onChangeEnd: widget.onChangeEnd,
-          ),
-        ),
-      ),
     );
   }
 }

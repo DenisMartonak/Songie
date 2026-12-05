@@ -10,6 +10,7 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  FlMethodChannel* window_channel;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -17,6 +18,68 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+}
+
+// "songies/window": what window_manager can't do right on Linux.
+//
+// setSizeLimits {minWidth, minHeight, maxWidth, maxHeight}, in logical pixels
+// of the content (the Flutter view); a negative value means no limit. GTK 3
+// applies size limits to the whole window, including the invisible shadow
+// border of a client-side decorated window, so on Wayland the view came out
+// smaller by that border: 45 px a side here, and a 360 x 64 limit gave 270 x 1.
+// This adds the border, measured now as the window's size less the view's.
+static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
+                             gpointer user_data) {
+  GtkWidget* view = GTK_WIDGET(user_data);
+  GtkWindow* window = GTK_WINDOW(gtk_widget_get_toplevel(view));
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (g_strcmp0(fl_method_call_get_name(call), "setSizeLimits") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    auto number = [args](const char* key) -> double {
+      FlValue* value = fl_value_get_type(args) == FL_VALUE_TYPE_MAP
+                           ? fl_value_lookup_string(args, key)
+                           : nullptr;
+      if (value == nullptr) return -1;
+      switch (fl_value_get_type(value)) {
+        case FL_VALUE_TYPE_FLOAT:
+          return fl_value_get_float(value);
+        case FL_VALUE_TYPE_INT:
+          return static_cast<double>(fl_value_get_int(value));
+        default:
+          return -1;
+      }
+    };
+    // The border; none while the window isn't on screen yet.
+    gint extra_width = 0, extra_height = 0;
+    GdkWindow* gdk_window = gtk_widget_get_window(GTK_WIDGET(window));
+    if (gdk_window != nullptr && gtk_widget_get_realized(view)) {
+      extra_width = MAX(0, gdk_window_get_width(gdk_window) -
+                               gtk_widget_get_allocated_width(view));
+      extra_height = MAX(0, gdk_window_get_height(gdk_window) -
+                                gtk_widget_get_allocated_height(view));
+    }
+    GdkGeometry geometry = {};
+    int hints = 0;
+    const double min_width = number("minWidth"), min_height = number("minHeight");
+    const double max_width = number("maxWidth"), max_height = number("maxHeight");
+    if (min_width >= 0 && min_height >= 0) {
+      geometry.min_width = static_cast<gint>(min_width) + extra_width;
+      geometry.min_height = static_cast<gint>(min_height) + extra_height;
+      hints |= GDK_HINT_MIN_SIZE;
+    }
+    if (max_width >= 0 && max_height >= 0) {
+      geometry.max_width = static_cast<gint>(max_width) + extra_width;
+      geometry.max_height = static_cast<gint>(max_height) + extra_height;
+      hints |= GDK_HINT_MAX_SIZE;
+    }
+    g_debug("setSizeLimits: border %d x %d", extra_width, extra_height);
+    gtk_window_set_geometry_hints(window, nullptr, &geometry,
+                                  static_cast<GdkWindowHints>(hints));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  fl_method_call_respond(call, response, nullptr);
 }
 
 // Implements GApplication::activate.
@@ -95,6 +158,13 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->window_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "songies/window", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->window_channel,
+                                            window_method_cb, view, nullptr);
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -143,6 +213,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->window_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
