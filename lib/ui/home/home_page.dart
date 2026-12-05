@@ -77,8 +77,6 @@ Color homeGlowColor(Color glow, CoverPalette? palette) {
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
 
-  static const double _maxContentWidth = 960;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = Theme.of(context).extension<SongiesColors>()!;
@@ -133,79 +131,70 @@ class HomePage extends ConsumerWidget {
           ),
           SafeArea(
             bottom: false,
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-                child: RefreshIndicator(
-                  key: const Key('home.refresh'),
-                  // Errors show in the feed area; the spinner just ends.
-                  onRefresh: () => ref
-                      .refresh(ytmHomeProvider.future)
-                      .then<void>((_) {}, onError: (Object _) {}),
-                  child: CustomScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: _Header(
-                          greeting: greeting,
-                          showSettings: isPhone,
+            child: RefreshIndicator(
+              key: const Key('home.refresh'),
+              // Errors show in the feed area; the spinner just ends.
+              onRefresh: () => ref
+                  .refresh(ytmHomeProvider.future)
+                  .then<void>((_) {}, onError: (Object _) {}),
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: _Header(greeting: greeting, showSettings: isPhone),
+                  ),
+                  if (loading)
+                    const SliverToBoxAdapter(child: _SkeletonTiles())
+                  else if (playlists.isEmpty)
+                    const SliverToBoxAdapter(child: _EmptyHome())
+                  else ...[
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      sliver: SliverGrid.builder(
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              mainAxisSpacing: 8,
+                              crossAxisSpacing: 8,
+                              mainAxisExtent: _QuickTile.height,
+                            ),
+                        itemCount: tiles.length,
+                        itemBuilder: (_, i) => FadeSlideIn(
+                          index: i,
+                          id: 'tile.${tiles[i].id}',
+                          child: _QuickTile(playlist: tiles[i]),
                         ),
                       ),
-                      if (loading)
-                        const SliverToBoxAdapter(child: _SkeletonTiles())
-                      else if (playlists.isEmpty)
-                        const SliverToBoxAdapter(child: _EmptyHome())
-                      else ...[
-                        SliverPadding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          sliver: SliverGrid.builder(
-                            gridDelegate:
-                                const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
-                                  mainAxisSpacing: 8,
-                                  crossAxisSpacing: 8,
-                                  mainAxisExtent: _QuickTile.height,
-                                ),
-                            itemCount: tiles.length,
-                            itemBuilder: (_, i) => FadeSlideIn(
-                              index: i,
-                              id: 'tile.${tiles[i].id}',
-                              child: _QuickTile(playlist: tiles[i]),
-                            ),
-                          ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: ScrollingShelf(
+                        title: 'Your playlists',
+                        height: _PlaylistCard.height,
+                        itemCount: playlists.length,
+                        itemBuilder: (_, i) => FadeSlideIn(
+                          index: i,
+                          id: 'card.${playlists[i].id}',
+                          child: _PlaylistCard(playlist: playlists[i]),
                         ),
-                        SliverToBoxAdapter(
-                          child: ScrollingShelf(
-                            title: 'Your playlists',
-                            height: _PlaylistCard.height,
-                            itemCount: playlists.length,
-                            itemBuilder: (_, i) => FadeSlideIn(
-                              index: i,
-                              id: 'card.${playlists[i].id}',
-                              child: _PlaylistCard(playlist: playlists[i]),
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (recentTracks.isNotEmpty) ...[
-                        const SliverToBoxAdapter(
-                          child: _SectionTitle('Recently played'),
-                        ),
-                        SliverList.builder(
-                          itemCount: recentTracks.length,
-                          itemBuilder: (_, i) => FadeSlideIn(
-                            index: i,
-                            id: 'recent.${recentTracks[i].id}',
-                            child: _RecentRow(tracks: recentTracks, index: i),
-                          ),
-                        ),
-                      ],
-                      ..._feedSlivers(feed, ref),
-                      SliverToBoxAdapter(child: SizedBox(height: bottom + 16)),
-                    ],
-                  ),
-                ),
+                      ),
+                    ),
+                  ],
+                  if (recentTracks.isNotEmpty) ...[
+                    const SliverToBoxAdapter(
+                      child: _SectionTitle('Recently played'),
+                    ),
+                    SliverList.builder(
+                      itemCount: recentTracks.length,
+                      itemBuilder: (_, i) => FadeSlideIn(
+                        index: i,
+                        id: 'recent.${recentTracks[i].id}',
+                        child: _RecentRow(tracks: recentTracks, index: i),
+                      ),
+                    ),
+                  ],
+                  ..._feedSlivers(feed, ref),
+                  SliverToBoxAdapter(child: SizedBox(height: bottom + 16)),
+                ],
               ),
             ),
           ),
