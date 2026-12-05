@@ -1534,7 +1534,19 @@ class _HeroActions extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 12, right: 8),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 240),
-                    child: SizedBox(height: 40, child: searchField),
+                    // As tall as the buttons beside it: 40 px, 32 on desktop
+                    // where Material makes them compact.
+                    child: Builder(
+                      builder: (context) => SizedBox(
+                        height:
+                            40 +
+                            Theme.of(context)
+                                .visualDensity
+                                .baseSizeAdjustment
+                                .dy,
+                        child: searchField,
+                      ),
+                    ),
                   ),
                 ),
               )
@@ -1772,6 +1784,10 @@ class _PlaylistSearchField extends StatelessWidget {
         key: const Key('playlist.search'),
         controller: controller,
         onChanged: onChanged,
+        // Fills the height it is given, with the text in the middle.
+        expands: true,
+        maxLines: null,
+        textAlignVertical: TextAlignVertical.center,
         textInputAction: TextInputAction.search,
         style: TextStyle(color: colors.text, fontSize: 14),
         cursorColor: colors.accent,
@@ -1795,9 +1811,9 @@ class _PlaylistSearchField extends StatelessWidget {
           ),
           suffixIconConstraints: const BoxConstraints(
             minWidth: 40,
-            minHeight: 40,
+            minHeight: 32,
           ),
-          contentPadding: const EdgeInsets.symmetric(vertical: 10),
+          contentPadding: EdgeInsets.zero,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(20),
             borderSide: BorderSide.none,

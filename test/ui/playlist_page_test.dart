@@ -1517,6 +1517,35 @@ void main() {
       expect(find.byTooltip('Add to queue'), findsOneWidget);
       expect(find.text('Play all'), findsOneWidget);
     });
+
+    uiTest('on desktop the search is as tall as the buttons beside it, also '
+        'with its X showing', (tester) async {
+      final id = await mixed(tester);
+      // Desktop makes the buttons compact.
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      try {
+        await pumpPage(tester, id);
+        void sameLine() {
+          final queue = tester.getRect(
+            find.byKey(const Key('playlist.queueAll')),
+          );
+          final field = tester.getRect(search);
+          expect(field.height, 32);
+          expect(field.top, closeTo(queue.top, 0.5));
+          expect(field.bottom, closeTo(queue.bottom, 0.5));
+        }
+
+        sameLine();
+        await tester.enterText(search, 'Al');
+        await tester.pump();
+        expect(find.byKey(const Key('playlist.search.clear')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        sameLine();
+      } finally {
+        // Flutter checks it is back before the test's tear-downs run.
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
   });
 
   uiTest('a 300 character title stays on one line without overflow', (
