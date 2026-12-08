@@ -27,6 +27,15 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
   AudioBackend? _idle;
   AudioBackend? _outgoing;
 
+  /// The old engine while it is being silenced and stopped, and when that
+  /// is done: a new fade waits for it, so it is reused and never doubled.
+  AudioBackend? _stopping;
+  Future<void>? _stopped;
+
+  /// releaseIdle came while no engine was idle yet.
+  bool _releaseWhenIdle = false;
+  bool _disposed = false;
+
   final _states = StreamController<BackendState>.broadcast(sync: true);
   final _errors = StreamController<Object>.broadcast(sync: true);
   final _tails = StreamController<Duration>.broadcast(sync: true);
@@ -55,6 +64,8 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
   @override
   Future<void> crossfadeTo(AudioSourceRef next, Duration fade) async {
     if (fading) await _cut();
+    final stopping = _stopped;
+    if (stopping != null) await stopping;
     final incoming = _idle ??= _create();
     try {
       await incoming.setVolume(0);
@@ -104,8 +115,7 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
     _tails.add(_elapsed < _fade ? _elapsed : _fade);
     _endFade();
     _setVolume(_current, _volume);
-    await _quietly(outgoing.stop);
-    _idle = outgoing;
+    await _park(outgoing, () => _quietly(outgoing.stop));
   }
 
   /// Silences the outgoing song quickly (the user acted mid-fade).
@@ -116,13 +126,31 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
     _tails.add(_elapsed);
     _endFade();
     _setVolume(_current, _volume);
-    const steps = 4;
-    for (var i = 1; i <= steps; i++) {
-      await Future<void>.delayed(kCutRamp ~/ steps);
-      _setVolume(outgoing, from * (1 - i / steps));
-    }
-    await _quietly(outgoing.stop);
-    _idle = outgoing;
+    await _park(outgoing, () async {
+      const steps = 4;
+      for (var i = 1; i <= steps; i++) {
+        await Future<void>.delayed(kCutRamp ~/ steps);
+        if (_disposed) return;
+        _setVolume(outgoing, from * (1 - i / steps));
+      }
+      await _quietly(outgoing.stop);
+    });
+  }
+
+  /// Winds [engine] down with [windDown], then keeps it as the idle engine.
+  Future<void> _park(AudioBackend engine, Future<void> Function() windDown) {
+    _stopping = engine;
+    return _stopped = () async {
+      await windDown();
+      if (_disposed) return;
+      _stopping = null;
+      _stopped = null;
+      _idle = engine;
+      if (_releaseWhenIdle) {
+        _releaseWhenIdle = false;
+        await releaseIdle();
+      }
+    }();
   }
 
   void _endFade() {
@@ -150,6 +178,11 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
 
   /// Disposes the waiting engine (crossfade was turned off).
   Future<void> releaseIdle() async {
+    // Mid-fade: the old engine becomes idle when the fade ends.
+    if (fading || _stopping != null) {
+      _releaseWhenIdle = true;
+      return;
+    }
     final idle = _idle;
     if (idle == null) return;
     _idle = null;
@@ -161,6 +194,7 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
   Future<void> setSource(AudioSourceRef s) async {
     // Not fading: no extra wait, so calls keep their order.
     if (fading) await _cut();
+    if (_disposed) return;
     await _current.setSource(s);
   }
 
@@ -186,6 +220,7 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
   Future<void> seek(Duration d) async {
     // Not fading: no extra wait, so calls keep their order.
     if (fading) await _cut();
+    if (_disposed) return;
     await _current.seek(d);
   }
 
@@ -193,6 +228,7 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
   Future<void> stop() async {
     // Not fading: no extra wait, so calls keep their order.
     if (fading) await _cut();
+    if (_disposed) return;
     await _current.stop();
   }
 
@@ -224,10 +260,13 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
 
   @override
   Future<void> dispose() async {
+    _disposed = true;
+    final engines = {_current, ?_idle, ?_outgoing, ?_stopping};
     _endFade();
-    await _stateSub?.cancel();
-    await _errorSub?.cancel();
-    for (final e in {_current, ?_idle, ?_outgoing}) {
+    // Not awaited: a cancel's future can belong to another zone (tests).
+    unawaited(_stateSub?.cancel());
+    unawaited(_errorSub?.cancel());
+    for (final e in engines) {
       await e.dispose();
     }
     await _states.close();

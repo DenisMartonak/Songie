@@ -194,6 +194,63 @@ void main() {
     });
   });
 
+  group('engines are never lost', () {
+    test('dispose mid-fade disposes both engines', () {
+      fakeAsync((async) {
+        // Made in the fake zone, so its cleanup can finish here.
+        b = CrossfadeBackend(() => FakeAudioBackend()..also(made.add));
+        made.removeRange(0, made.length - 1);
+        start(async);
+        b.crossfadeTo(next, const Duration(seconds: 5));
+        async.elapse(const Duration(seconds: 1));
+        b.dispose();
+        async.flushMicrotasks();
+        expect(made[0].calls, contains('dispose'));
+        expect(made[1].calls, contains('dispose'));
+      });
+    });
+
+    test('dispose while the old song is being cut disposes it', () {
+      fakeAsync((async) {
+        // Made in the fake zone, so its cleanup can finish here.
+        b = CrossfadeBackend(() => FakeAudioBackend()..also(made.add));
+        made.removeRange(0, made.length - 1);
+        start(async);
+        b.crossfadeTo(next, const Duration(seconds: 5));
+        async.elapse(const Duration(seconds: 1));
+        b.seek(Duration.zero);
+        b.dispose();
+        async.elapse(const Duration(milliseconds: 200));
+        expect(made[0].calls, contains('dispose'));
+      });
+    });
+
+    test('a fade right after a cut reuses the cut engine', () {
+      fakeAsync((async) {
+        start(async);
+        b.crossfadeTo(next, const Duration(seconds: 5));
+        async.elapse(const Duration(seconds: 1));
+        b.seek(const Duration(seconds: 190));
+        b.crossfadeTo(const FileSource('/c.mp3'), const Duration(seconds: 5));
+        async.elapse(const Duration(seconds: 6));
+        expect(made, hasLength(2));
+        expect(made[0].sources.last, '/c.mp3');
+      });
+    });
+
+    test('releaseIdle mid-fade releases the old engine once it is done', () {
+      fakeAsync((async) {
+        start(async);
+        b.crossfadeTo(next, const Duration(seconds: 2));
+        async.elapse(const Duration(seconds: 1));
+        b.releaseIdle();
+        async.elapse(const Duration(seconds: 2));
+        expect(made[0].calls.last, 'dispose');
+        expect(released, [made[0]]);
+      });
+    });
+  });
+
   test('releaseIdle disposes the idle engine', () {
     fakeAsync((async) {
       start(async);
