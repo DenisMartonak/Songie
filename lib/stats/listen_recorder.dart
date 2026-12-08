@@ -22,11 +22,13 @@ class ListenRecorder {
     Stream<Track> starts,
     this._store, {
     DateTime Function() now = DateTime.now,
+    Stream<({Track track, Duration heard})>? fadeTails,
     // Named parameters can't be private initializing formals.
     // ignore: prefer_initializing_formals
   }) : _now = now {
     _stateSub = states.listen(_onState);
     _startSub = starts.listen(_onStart);
+    _tailSub = fadeTails?.listen(_onTail);
   }
 
   /// Heard time between progress saves of a running listen.
@@ -36,6 +38,11 @@ class ListenRecorder {
   final DateTime Function() _now;
   late final StreamSubscription<PlayerState> _stateSub;
   late final StreamSubscription<Track> _startSub;
+  StreamSubscription<({Track track, Duration heard})>? _tailSub;
+
+  /// The listen ended by the last start: with crossfade (SON-12) its song
+  /// still plays, fading out, and that time arrives later as a tail.
+  _Listen? _lastClosed;
 
   /// Store calls run one after another, so a listen's writes stay in order.
   Future<void> _writes = Future<void>.value();
@@ -47,7 +54,16 @@ class ListenRecorder {
     _disposed = true;
     _stateSub.cancel();
     _startSub.cancel();
+    _tailSub?.cancel();
     _close();
+  }
+
+  void _onTail(({Track track, Duration heard}) tail) {
+    final l = _lastClosed;
+    if (l == null || l.track.id != tail.track.id || !l.started) return;
+    _lastClosed = null;
+    l.heard.add(tail.heard);
+    _save(l);
   }
 
   void _onStart(Track t) {
@@ -99,6 +115,7 @@ class ListenRecorder {
   void _close() {
     final l = _open;
     _open = null;
+    _lastClosed = l;
     if (l != null && l.started) _save(l);
   }
 

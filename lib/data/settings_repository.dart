@@ -102,6 +102,10 @@ const kEqSettings = 'eq_settings';
 /// The equalizer presets the user saved, as JSON. Device-local.
 const kMyEqPresets = 'eq_my_presets';
 
+/// How long songs fade into the next, in seconds as text; "0" or none is
+/// off (SON-12). Device-local.
+const kCrossfadeSeconds = 'crossfade_seconds';
+
 /// Show the playing song on Discord (desktop only). Device-local, off by
 /// default.
 const kDiscordPresence = 'discord_presence';

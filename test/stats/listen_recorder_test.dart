@@ -69,6 +69,7 @@ void main() {
   late StreamController<Track> starts;
   late _FakeStore store;
   late ListenRecorder recorder;
+  late StreamController<({Track track, Duration heard})> tails;
   final now = DateTime.utc(2026, 10, 29, 12);
   final a = _track('a');
   final b = _track('b');
@@ -79,12 +80,14 @@ void main() {
     addTearDown(() => debugPrint = original);
     states = StreamController<PlayerState>.broadcast(sync: true);
     starts = StreamController<Track>.broadcast(sync: true);
+    tails = StreamController.broadcast(sync: true);
     store = _FakeStore();
     recorder = ListenRecorder(
       states.stream,
       starts.stream,
       store,
       now: () => now,
+      fadeTails: tails.stream,
     );
   });
   tearDown(() async {
@@ -122,6 +125,28 @@ void main() {
     await _settle();
     return store.rows[id]!;
   }
+
+  group('crossfade (SON-12)', () {
+    test('the time a song plays while fading out is added to it', () async {
+      final short = _track('s', durationMs: 20000);
+      starts.add(short);
+      play(short, 0, 15);
+      starts.add(b); // the fade starts: b is current
+      play(b, 0, 3);
+      tails.add((track: short, heard: const Duration(seconds: 5)));
+      await _settle();
+      expect(store.rows['L1'], (const Duration(seconds: 20), true));
+    });
+
+    test('a tail for another song changes nothing', () async {
+      starts.add(a);
+      play(a, 0, 15);
+      starts.add(b);
+      tails.add((track: b, heard: const Duration(seconds: 5)));
+      await _settle();
+      expect(store.rows['L1'], (const Duration(seconds: 15), false));
+    });
+  });
 
   group('heard time (Review Focus 1)', () {
     test(

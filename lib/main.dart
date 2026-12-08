@@ -73,6 +73,9 @@ import 'player/stream_resolver.dart';
 import 'player/stream_source.dart';
 import 'player/track_resolver.dart';
 import 'player/eq_presets.dart';
+import 'player/audio_backend.dart';
+import 'player/crossfade.dart';
+import 'player/crossfade_backend.dart';
 import 'player/equalizer.dart';
 import 'providers.dart';
 import 'remote/remote_channel.dart';
@@ -281,19 +284,46 @@ Future<ProviderContainer> runSongies({
   );
   unawaited(downloads.start());
 
-  // The equalizer: Android's system effect in the player's pipeline; mpv's
-  // filter on desktop (hooked before the first mpv player is made).
+  // The equalizer: Android's system effect in each player's pipeline (the
+  // crossfade's second player gets its own, SON-12); mpv's filter on desktop
+  // (hooked before the first mpv player is made, and given to every later one).
   final androidEq = Platform.isAndroid ? AndroidEqualizer() : null;
+  final firstEqPort = androidEq == null
+      ? null
+      : JustAudioEqualizerPort(androidEq);
+  final eqPorts = firstEqPort == null ? null : FanOutEqualizerPort(firstEqPort);
   final equalizer = equalizerFor(
     android: Platform.isAndroid,
     windows: Platform.isWindows,
-    androidEq: androidEq,
+    androidPort: eqPorts,
     mpv: MediaKitMpvCommands.new,
   );
-  final backend = JustAudioBackend(
+  final firstEngine = JustAudioBackend(
     pipeline: androidEq == null
         ? null
         : AudioPipeline(androidAudioEffects: [androidEq]),
+  );
+  final enginePorts = <AudioBackend, AndroidEqualizerPort>{
+    firstEngine: ?firstEqPort,
+  };
+  var enginesMade = 0;
+  final backend = CrossfadeBackend(
+    () {
+      if (enginesMade++ == 0) return firstEngine;
+      if (eqPorts == null) return JustAudioBackend();
+      final eq = AndroidEqualizer();
+      final port = JustAudioEqualizerPort(eq);
+      eqPorts.add(port);
+      final engine = JustAudioBackend(
+        pipeline: AudioPipeline(androidAudioEffects: [eq]),
+      );
+      enginePorts[engine] = port;
+      return engine;
+    },
+    onReleased: (engine) {
+      final port = enginePorts.remove(engine);
+      if (port != null) eqPorts?.remove(port);
+    },
   );
   // Not awaited: Android's bands are only known once a song has loaded.
   unawaited(() async {
@@ -304,9 +334,25 @@ Future<ProviderContainer> runSongies({
       ),
     );
   }());
+  // Crossfade (SON-12): the setting, kept current; the second player is let
+  // go when it is turned off. Never in a Listen together room, where every
+  // device must play the same thing at the same time.
+  var crossfadeSetting = crossfadeSecondsFrom(
+    await settings.getString(kCrossfadeSeconds),
+  );
+  settings.watchString(kCrossfadeSeconds).listen((v) {
+    crossfadeSetting = crossfadeSecondsFrom(v);
+    if (crossfadeSetting == 0) unawaited(backend.releaseIdle());
+  });
+  // The container is made further down; until then no room is open.
+  ProviderContainer? appContainer;
   final player = PlayerService(
     backend,
     resolver,
+    crossfadeSeconds: () =>
+        crossfadeSetting > 0 && appContainer?.read(inRoomProvider) == true
+        ? 0
+        : crossfadeSetting,
     onMissing: scanner.markMissing,
     onTrackStarted: (track, playlistId) => history.record(track.id, playlistId),
     onUnavailable: library.markUnavailable,
@@ -324,8 +370,6 @@ Future<ProviderContainer> runSongies({
   );
   // A cover or details that land after a song was queued reach the player.
   ytTracks.changes.listen(player.updateTrack);
-  // The container is made further down; until then no room is open.
-  ProviderContainer? appContainer;
   final inputs = PlayerInputs(
     player,
     room: () => appContainer?.read(roomServiceProvider).guestView,
@@ -351,8 +395,9 @@ Future<ProviderContainer> runSongies({
   session.follow();
   // A guest's unplug or call pauses this device only (a local hold).
   bindAudioSession(
-    becomingNoisy: backend.becomingNoisy,
-    interruptions: backend.interruptions,
+    // The app's audio session, not one player's: any engine's streams do.
+    becomingNoisy: firstEngine.becomingNoisy,
+    interruptions: firstEngine.interruptions,
     player: player,
     inputs: inputs,
   );
@@ -514,9 +559,15 @@ Future<ProviderContainer> runSongies({
     HttpInnertubeTransport(),
     session: container.read(ytAuthProvider.notifier).ensureSession,
     accountTracking: ytm.accountTracking,
+    fadeTails: player.fadeTails,
   );
   // Records listening statistics; reacts to player events only.
-  ListenRecorder(player.states, player.trackStarts, listenStore);
+  ListenRecorder(
+    player.states,
+    player.trackStarts,
+    listenStore,
+    fadeTails: player.fadeTails,
+  );
   // Shows the playing song on Discord when the setting is on (desktop, with
   // the Discord app open); reacts to player and setting changes only.
   if ((Platform.isWindows || Platform.isLinux) && kDiscordClientId.isNotEmpty) {

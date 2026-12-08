@@ -44,6 +44,7 @@ void main() {
   late _FakeSrc src;
   late FakeTransport transport;
   late PlayReporter reporter;
+  late StreamController<({Track track, Duration heard})> tails;
 
   setUp(() {
     states = StreamController<PlayerState>.broadcast(sync: true);
@@ -57,7 +58,13 @@ void main() {
         ),
       );
     transport = FakeTransport();
-    reporter = PlayReporter(states.stream, src, transport);
+    tails = StreamController.broadcast(sync: true);
+    reporter = PlayReporter(
+      states.stream,
+      src,
+      transport,
+      fadeTails: tails.stream,
+    );
   });
   tearDown(() {
     reporter.dispose();
@@ -112,6 +119,29 @@ void main() {
       expect(transport.gets[0].headers['User-Agent'], contains('Macintosh'));
     },
   );
+
+  group('crossfade (SON-12)', () {
+    test('a short song counts with the time it played fading out', () async {
+      final a = _track('a', durationMs: 20000);
+      play(a, 0, 15);
+      play(_track('b'), 0, 2); // the fade started: b is current
+      await _settle();
+      expect(transport.gets, isEmpty);
+      tails.add((track: a, heard: const Duration(seconds: 5)));
+      await _settle();
+      expect(transport.gets, hasLength(2));
+      expect(transport.gets[1].url.queryParameters['et'], '20');
+    });
+
+    test('no second report when the song already counted', () async {
+      final a = _track('a');
+      play(a, 0, 31);
+      play(_track('b'), 0, 2);
+      tails.add((track: a, heard: const Duration(seconds: 5)));
+      await _settle();
+      expect(transport.gets, hasLength(2));
+    });
+  });
 
   test('no second report for the same play, even after a seek', () async {
     final t = _track('a');

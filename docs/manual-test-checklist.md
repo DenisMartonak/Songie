@@ -389,6 +389,22 @@ Two accounts (A and B) on two devices: a desktop and an Android phone, both on t
 - [ ] Windows: it stays above other windows, and the big window no longer does. It opens at the bottom right the first time, then where it was left, also after a restart; with that monitor unplugged, at the bottom right again.
 - [ ] Opening a shared room link while it is open brings the big window back with the question.
 
+## Crossfade (SON-12)
+
+- [ ] Settings → Playback → Crossfade is off by default. Turned on it shows a slider at 5 s (1 to 12 s); the value stays after a restart.
+- [ ] On, with a queue of local songs: as a song nears its end the next one fades in while the old one fades out, with no gap and no dip in loudness. The player, the lock screen / media notification and the queue show the new song as soon as the fade starts.
+- [ ] The same with YouTube songs, also on mobile data; with no connection a song plays to its end and stops as before.
+- [ ] Pause during a fade: both songs stop; Play: the fade goes on from where it was.
+- [ ] Seek, Next, Previous or tapping another song during a fade: the old song stops within a moment, with no click.
+- [ ] Repeat one never fades; repeat off on the last song plays it to its end; repeat all fades from the last song into the first.
+- [ ] A song under 3 s × the fade gets a shorter fade (a third of it); a very short one none.
+- [ ] Android: with the equalizer on (e.g. Bass boost), the incoming song already sounds equalized as it fades in, and an EQ change during a fade reaches both.
+- [ ] Speed 1.25× during a fade: both songs at that speed.
+- [ ] Volume at half: the fade never gets louder than half.
+- [ ] In a Listen together room (host or guest) songs never crossfade, even with it on; after leaving they do again.
+- [ ] Stats: a short song (under 30 s) that faded out still counts as a play in Your stats.
+- [ ] Turning crossfade off mid-song: the song plays to its end and the next starts as before.
+
 ## Known follow-ups
 
 - Remove `dependency_overrides: flutter_rust_bridge` once smtc_windows is rebuilt against frb ≥ 2.13.

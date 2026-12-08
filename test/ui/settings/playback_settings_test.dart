@@ -88,6 +88,37 @@ void main() {
     await settle(tester);
   }
 
+  group('crossfade (SON-12)', () {
+    final toggle = find.byKey(const Key('settings.crossfade'));
+    final slider = find.byKey(const Key('settings.crossfade.seconds'));
+
+    uiTest('off by default, with no slider', (tester) async {
+      await pump(tester, open: false);
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      expect(slider, findsNothing);
+    });
+
+    uiTest('turning it on fades 5 s; the slider sets 1 to 12 s', (
+      tester,
+    ) async {
+      await pump(tester, open: false);
+      await tester.tap(toggle);
+      await settle(tester);
+      expect(await stored(tester, kCrossfadeSeconds), '5');
+      final s = tester.widget<Slider>(slider);
+      expect((s.min, s.max, s.value), (1.0, 12.0, 5.0));
+      expect(find.text('5 s'), findsOneWidget);
+      s.onChanged!(8);
+      await settle(tester);
+      expect(await stored(tester, kCrossfadeSeconds), '8');
+      expect(find.text('8 s'), findsOneWidget);
+      await tester.tap(toggle);
+      await settle(tester);
+      expect(await stored(tester, kCrossfadeSeconds), '0');
+      expect(slider, findsNothing);
+    });
+  });
+
   uiTest('the row says Off, the preset, or Custom; and the speed', (
     tester,
   ) async {

@@ -6,6 +6,7 @@ import 'package:songies/core/log.dart';
 import 'package:songies/core/result.dart';
 import 'package:songies/data/database.dart';
 import 'package:songies/player/audio_backend.dart';
+import 'package:songies/player/crossfade.dart';
 import 'package:songies/player/track_resolver.dart';
 import 'package:songies/youtube/yt_models.dart';
 
@@ -220,10 +221,19 @@ class PlayerService {
     this._onUnavailable,
     this._network,
     this._onNeedsRuntime,
+    this._crossfadeSeconds,
     Random? random,
   }) : _random = random ?? Random() {
     _sub = _backend.states.listen(_onBackendState);
     _errorSub = _backend.errors.listen(_onBackendError);
+    final backend = _backend;
+    if (backend is Crossfader) {
+      _tailSub = (backend as Crossfader).fadeTails.listen((heard) {
+        // Fades end in the order they started.
+        if (_fadingOut.isEmpty) return;
+        _fadeTails.add((track: _fadingOut.removeAt(0), heard: heard));
+      });
+    }
   }
 
   /// Past this much progress, "previous" restarts the track instead.
@@ -255,6 +265,10 @@ class PlayerService {
   /// playback stops instead.
   final NetworkStatus? _network;
   final Random _random;
+
+  /// The crossfade setting in seconds, read on each tick; 0 or null is off
+  /// (SON-12). Only a [Crossfader] backend fades.
+  final int Function()? _crossfadeSeconds;
 
   final StreamController<PlayerState> _controller =
       StreamController<PlayerState>.broadcast();
@@ -329,10 +343,26 @@ class PlayerService {
   /// The entry whose successor was already prefetched.
   _Entry? _prefetchedFor;
 
+  /// The next song's source, resolved ahead of a fade from [current].
+  ({_Entry current, _Entry next, AudioSourceRef source})? _fadeReady;
+
+  /// The (current, next) pair a fade source was last asked for.
+  ({_Entry current, _Entry next})? _fadeAsked;
+  bool _fadeStarting = false;
+
   int _queueEpoch = 0;
   int _stateEpoch = 0;
 
   Stream<PlayerState> get states => _controller.stream;
+
+  /// A song that faded out (SON-12) and how long it played while fading,
+  /// after the next one had become current: heard time that the states
+  /// stream no longer shows.
+  Stream<({Track track, Duration heard})> get fadeTails => _fadeTails.stream;
+  final _fadeTails =
+      StreamController<({Track track, Duration heard})>.broadcast();
+  StreamSubscription<Duration>? _tailSub;
+  final List<Track> _fadingOut = [];
   PlayerState get state => _state;
 
   /// Every successful start of a song: a new queue, next or previous song, a
@@ -906,6 +936,8 @@ class PlayerService {
     await _tail;
     await _sub.cancel();
     await _errorSub.cancel();
+    await _tailSub?.cancel();
+    await _fadeTails.close();
     await _controller.close();
     await _starts.close();
     await _backend.dispose();
@@ -1299,6 +1331,9 @@ class PlayerService {
   }
 
   Future<void> _reportStarted(Track track) async {
+    // A new start of a song plans its own fade, even into the same next song.
+    _fadeAsked = null;
+    _fadeReady = null;
     _emitStart(track);
     try {
       await _onTrackStarted?.call(track, _state.sourcePlaylistId);
@@ -1392,6 +1427,7 @@ class PlayerService {
       ),
     );
     _maybePrefetch();
+    if (!completedNow) _maybeCrossfade();
     if (completedNow && _loaded) {
       // Only streams die mid-song; a local VBR file can report too long a
       // duration and still have played to its real end.
@@ -1432,19 +1468,141 @@ class PlayerService {
     }
     _prefetchedFor = entry;
     if (_state.repeat == RepeatMode.one) return;
-    // The same order `_advance` tries entries in, minus ones known unplayable.
-    _Entry? next;
-    for (final c in _candidates(_state.index + 1, wrap: _wraps)) {
-      if (identical(c, entry)) break;
-      if (!c.track.unavailable) {
-        next = c;
-        break;
-      }
-    }
+    final next = _nextAfter(entry);
     if (next == null) return;
     _resolver.prefetch(next.track).catchError((Object e, StackTrace st) {
-      AppLog.w('Prefetching ${next!.track.id} failed', e, st);
+      AppLog.w('Prefetching ${next.track.id} failed', e, st);
     });
+  }
+
+  /// What `_advance` would start after [entry]: the same order, minus songs
+  /// known unplayable. Null at the end of the queue.
+  _Entry? _nextAfter(_Entry entry) {
+    for (final c in _candidates(_state.index + 1, wrap: _wraps)) {
+      if (identical(c, entry)) return null;
+      if (!c.track.unavailable) return c;
+    }
+    return null;
+  }
+
+  /// How long before a fade its next song is resolved (the prefetch has
+  /// usually made that instant).
+  static const Duration fadePrepareLead = Duration(seconds: 2);
+
+  /// Starts a crossfade when the playing song nears its natural end with
+  /// another song after it (SON-12). Resolves that song first, a little
+  /// ahead; if it isn't ready by the fade point, the song just plays out.
+  void _maybeCrossfade() {
+    final backend = _backend;
+    final crossfader = backend is Crossfader ? backend as Crossfader : null;
+    final seconds = _crossfadeSeconds?.call() ?? 0;
+    final entry = _currentEntry;
+    final duration = _state.duration;
+    if (seconds <= 0 ||
+        crossfader == null ||
+        crossfader.fading ||
+        _fadeStarting ||
+        entry == null ||
+        duration == null ||
+        !_state.playing ||
+        !_loaded ||
+        _resolving ||
+        _state.repeat == RepeatMode.one) {
+      return;
+    }
+    final next = _nextAfter(entry);
+    if (next == null) return;
+    final fade = fadeLength(seconds, duration, _durationOf(next.track));
+    if (fade == null) return;
+    final left = duration - _state.position;
+    if (left > fade + fadePrepareLead) return;
+    final ready = _fadeReady;
+    if (ready == null ||
+        !identical(ready.current, entry) ||
+        !identical(ready.next, next)) {
+      final asked = _fadeAsked;
+      if (asked == null ||
+          !identical(asked.current, entry) ||
+          !identical(asked.next, next)) {
+        _fadeAsked = (current: entry, next: next);
+        unawaited(_prepareFade(entry, next));
+      }
+      return;
+    }
+    if (left > fade) return;
+    _fadeReady = null;
+    _fadeStarting = true;
+    final generation = _generation;
+    _locked(
+          () => _crossfadeInto(
+            generation,
+            entry,
+            next,
+            ready.source,
+            left < fade ? left : fade,
+          ),
+        )
+        .catchError((Object e, StackTrace st) {
+          AppLog.e('Starting a crossfade failed', e, st);
+        })
+        .whenComplete(() => _fadeStarting = false);
+  }
+
+  Future<void> _prepareFade(_Entry current, _Entry next) async {
+    try {
+      final r = await _resolver.resolve(next.track);
+      if (r case Ok(:final value) when identical(_currentEntry, current)) {
+        _fadeReady = (current: current, next: next, source: value);
+      }
+    } catch (e, st) {
+      AppLog.w('Resolving ${next.track.id} for a crossfade failed', e, st);
+    }
+  }
+
+  /// Fades from [current] into [next]: from here on [next] is the current
+  /// song everywhere, as if `_tryStart` had started it.
+  Future<void> _crossfadeInto(
+    int generation,
+    _Entry current,
+    _Entry next,
+    AudioSourceRef source,
+    Duration fade,
+  ) async {
+    // The user (or a queue edit) moved on since the fade was planned.
+    if (generation != _generation ||
+        !_loaded ||
+        !identical(_currentEntry, current)) {
+      return;
+    }
+    final index = _queue.indexOf(next);
+    if (index < 0) return;
+    try {
+      _fadingOut.add(current.track);
+      await (_backend as Crossfader).crossfadeTo(source, fade);
+    } catch (e, st) {
+      _fadingOut.remove(current.track);
+      // The current song plays on to its end, the normal way.
+      AppLog.w('Crossfading into ${next.track.id} failed', e, st);
+      return;
+    }
+    _engineFailures = 0;
+    _failedStarts = 0;
+    _wasCompleted = false;
+    _prefetchedFor = null;
+    _loadedEntry = next;
+    _generation++;
+    _emit(
+      _state.copyWith(
+        index: index,
+        position: Duration.zero,
+        buffered: Duration.zero,
+        buffering: false,
+        duration: _durationOf(next.track),
+        playing: true,
+        error: null,
+      ),
+    );
+    await _reportStarted(next.track);
   }
 
   Duration? _currentDuration() {

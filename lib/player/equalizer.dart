@@ -171,6 +171,56 @@ class AndroidEqualizerControl implements Equalizer {
   }
 }
 
+/// One equalizer over the effects of several players (crossfade's two,
+/// SON-12). Changes are awaited on the oldest only and sent to the others in
+/// the background: an effect's bands are known only once its player has
+/// loaded. A player added later gets the last settings.
+class FanOutEqualizerPort implements AndroidEqualizerPort {
+  FanOutEqualizerPort(AndroidEqualizerPort first) : _ports = [first];
+
+  final List<AndroidEqualizerPort> _ports;
+  bool? _enabled;
+  final Map<int, double> _gains = {};
+
+  void add(AndroidEqualizerPort port) {
+    _ports.add(port);
+    if (_enabled case final on?) _background(port.setEnabled(on));
+    for (final MapEntry(:key, :value) in _gains.entries) {
+      _background(port.setBandGain(key, value));
+    }
+  }
+
+  void remove(AndroidEqualizerPort port) {
+    if (_ports.length > 1) _ports.remove(port);
+  }
+
+  @override
+  Future<({List<double> centersHz, double minDb, double maxDb})> bands() =>
+      _ports.first.bands();
+
+  @override
+  Future<void> setEnabled(bool on) async {
+    _enabled = on;
+    for (final p in _ports.skip(1)) {
+      _background(p.setEnabled(on));
+    }
+    await _ports.first.setEnabled(on);
+  }
+
+  @override
+  Future<void> setBandGain(int i, double db) async {
+    _gains[i] = db;
+    for (final p in _ports.skip(1)) {
+      _background(p.setBandGain(i, db));
+    }
+    await _ports.first.setBandGain(i, db);
+  }
+
+  void _background(Future<void> f) => f.catchError((Object e) {
+    AppLog.w('Equalizer: a second player refused a change ($e)');
+  });
+}
+
 /// [AndroidEqualizerPort] over just_audio's [AndroidEqualizer].
 class JustAudioEqualizerPort implements AndroidEqualizerPort {
   JustAudioEqualizerPort(this.effect);
@@ -211,11 +261,11 @@ class NoEqualizer implements Equalizer {
 Equalizer equalizerFor({
   required bool android,
   required bool windows,
-  AndroidEqualizer? androidEq,
+  AndroidEqualizerPort? androidPort,
   required MpvCommands Function() mpv,
 }) {
-  if (android && androidEq != null) {
-    return AndroidEqualizerControl(JustAudioEqualizerPort(androidEq));
+  if (android && androidPort != null) {
+    return AndroidEqualizerControl(androidPort);
   }
   return MpvEqualizerControl(mpv: mpv(), liveCommands: !windows);
 }
