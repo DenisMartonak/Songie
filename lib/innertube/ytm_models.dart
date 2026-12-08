@@ -156,9 +156,17 @@ class YtmAlbumPage {
 }
 
 class YtmPlaylistPage {
-  const YtmPlaylistPage(this.playlist, this.tracks, this.continuation);
+  const YtmPlaylistPage(
+    this.playlist,
+    this.tracks,
+    this.continuation, {
+    this.signedIn = false,
+  });
 
   final YtmPlaylist playlist;
   final List<YtmSong> tracks;
   final String? continuation;
+
+  /// Loaded with the YouTube session: its next pages go out signed in too.
+  final bool signedIn;
 }

@@ -93,6 +93,7 @@ class FakeYtmService implements YtmService {
   Future<Result<YtmPlaylistPage>> playlist(
     String browseId, {
     String? continuation,
+    YtSession? session,
   }) => _browse(
     'playlist',
     continuation == null ? browseId : '$browseId@$continuation',

@@ -65,9 +65,13 @@ class _YtmPlaylistScreenState extends ConsumerState<YtmPlaylistScreen> {
       _failed = false;
     });
     _seenTokens.add(token);
-    final res = await ref
-        .read(ytmServiceProvider)
-        .playlist(widget.browseId, continuation: token);
+    final res = await ytmPlaylistMore(
+      ref.read(ytmServiceProvider),
+      ref.read(ytAuthProvider.notifier),
+      widget.browseId,
+      first,
+      token,
+    );
     if (!mounted || !identical(first, _first)) return;
     setState(() {
       _loading = false;

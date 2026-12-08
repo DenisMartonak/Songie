@@ -1192,13 +1192,9 @@ final ytmHomeProvider = FutureProvider<YtmHome>((ref) {
         refused = !value.signedIn;
       case Err(:final failure):
         AppLog.w('ytm home (signed in) failed: ${failure.message}');
-        final status = httpStatusOf(failure);
         // invalidInput: a stored cookie can't go in a header, so this
         // session will never work; treated like a refusal, not an error.
-        refused =
-            status == 401 ||
-            status == 403 ||
-            failure.kind == FailureKind.invalidInput;
+        refused = _sessionRefused(failure);
     }
     if (!refused) return res;
     signedInFeed = false;
@@ -1248,12 +1244,52 @@ final ytmAlbumProvider = FutureProvider.autoDispose
     );
 
 /// The first page of a YouTube Music playlist; like [ytmArtistProvider]. Its
-/// page fetches the continuations itself.
+/// page fetches the continuations itself, with [ytmPlaylistMore].
+///
+/// Signed in to YouTube, it goes out signed in: a signed-in Home shows the
+/// account's own playlists and personal mixes, which open only that way
+/// (SON-58). When YouTube refuses the session (HTTP 401/403, or a cookie
+/// that can't be sent) it is fetched once more signed out; expiring the
+/// sign-in stays Home's job.
 final ytmPlaylistProvider = FutureProvider.autoDispose
     .family<YtmPlaylistPage, String>(
-      (ref, browseId) => _ytmLoad(ref, (ytm) => ytm.playlist(browseId)),
+      (ref, browseId) => _ytmLoad(ref, (ytm) async {
+        final session = await ref.read(ytAuthProvider.notifier).ensureSession();
+        if (session == null) return ytm.playlist(browseId);
+        final res = await ytm.playlist(browseId, session: session);
+        if (res case Err(:final failure) when _sessionRefused(failure)) {
+          AppLog.w(
+            'ytm playlist (signed in) refused: ${failure.message}; '
+            'opening it signed out',
+          );
+          return ytm.playlist(browseId);
+        }
+        return res;
+      }),
       retry: (_, _) => null,
     );
+
+/// The page after [token] of the playlist whose first page is [first]: signed
+/// in exactly when [first] was.
+Future<Result<YtmPlaylistPage>> ytmPlaylistMore(
+  YtmService ytm,
+  YtAuth auth,
+  String browseId,
+  YtmPlaylistPage first,
+  String token,
+) async {
+  final session = first.signedIn ? await auth.ensureSession() : null;
+  return ytm.playlist(browseId, continuation: token, session: session);
+}
+
+/// Whether [failure] means YouTube won't take the session: HTTP 401/403, or
+/// a stored cookie that can't go in a header (`invalidInput`).
+bool _sessionRefused(Failure failure) {
+  final status = httpStatusOf(failure);
+  return status == 401 ||
+      status == 403 ||
+      failure.kind == FailureKind.invalidInput;
+}
 
 /// The image a YouTube Music cover shows for a thumbnail URL, decoded at
 /// [cacheWidth] pixels wide (like `Image.network`'s `cacheWidth`). Tests

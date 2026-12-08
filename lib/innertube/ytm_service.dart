@@ -203,12 +203,18 @@ class YtmService {
   /// [browseId] may be given with or without the `VL` prefix. A continuation
   /// page carries a stub [YtmPlaylistPage.playlist] (empty title): keep the
   /// first page's.
+  ///
+  /// With a [session] the request goes out signed in: the account's own
+  /// playlists, Liked Music and its personal mixes (the ones a signed-in Home
+  /// shows) load only that way (SON-58).
   Future<Result<YtmPlaylistPage>> playlist(
     String browseId, {
     String? continuation,
+    YtSession? session,
   }) async {
     final id = browseId.startsWith('VL') ? browseId : 'VL$browseId';
-    final res = await _browse(id, continuation: continuation);
+    final res = await _browse(id, continuation: continuation, session: session);
+    final signedIn = session != null;
     switch (res) {
       case Err(:final failure):
         return Err(failure);
@@ -221,13 +227,21 @@ class YtmService {
               YtmPlaylist(browseId: id, title: ''),
               tracks,
               page.continuation,
+              signedIn: signedIn,
             ),
           );
         }
         final header = parsePlaylistHeader(value, id);
         return header == null
             ? _unexpected('playlist')
-            : Ok(YtmPlaylistPage(header, tracks, page.continuation));
+            : Ok(
+                YtmPlaylistPage(
+                  header,
+                  tracks,
+                  page.continuation,
+                  signedIn: signedIn,
+                ),
+              );
     }
   }
 
