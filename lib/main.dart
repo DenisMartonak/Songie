@@ -86,6 +86,7 @@ import 'ui/mini_player/mini_player_host.dart' show PopupTracker;
 import 'ui/mini_player/mini_window.dart' show kMinWindowSize;
 import 'ui/account/account_dialogs.dart' show askMergeOrStartEmpty;
 import 'ui/library/import_dialog.dart';
+import 'ui/shell/window_title.dart';
 import 'youtube/android_ytdlp_runner.dart';
 import 'youtube/desktop_ytdlp_runner.dart';
 import 'youtube/share_intents.dart';
@@ -525,6 +526,11 @@ Future<ProviderContainer> runSongies({
       rpc: DiscordRpc(connectToDiscord),
       clientId: kDiscordClientId,
     );
+  }
+  // Names the window after the playing song (taskbar, Alt+Tab); reacts to
+  // player changes only.
+  if (Platform.isWindows || Platform.isLinux) {
+    WindowTitle(player.states, windowManager.setTitle);
   }
   // Route templates and play/pause/skip words as crash breadcrumbs; nothing
   // is recorded while Sentry is off.
