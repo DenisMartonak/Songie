@@ -1331,6 +1331,9 @@ class PlayerService {
   }
 
   Future<void> _reportStarted(Track track) async {
+    // A new start of a song plans its own fade, even into the same next song.
+    _fadeAsked = null;
+    _fadeReady = null;
     _emitStart(track);
     try {
       await _onTrackStarted?.call(track, _state.sourcePlaylistId);

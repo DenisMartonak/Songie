@@ -98,6 +98,18 @@ void main() {
     expect(tails, ['a:5']);
   });
 
+  test('a song played again fades into the same next song again', () async {
+    await playTo([a, b, c], s * 195);
+    expect(backend.fades, hasLength(1));
+    await player.playAt(0);
+    backend.setDuration(s * 200);
+    for (final t in [192, 193, 194, 195]) {
+      backend.setPosition(s * t);
+      await pumpEventQueue();
+    }
+    expect(backend.fades, ['/music/b.mp3@5000', '/music/b.mp3@5000']);
+  });
+
   test('not before the fade point', () async {
     await playTo([a, b], s * 193);
     expect(backend.fades, isEmpty);
