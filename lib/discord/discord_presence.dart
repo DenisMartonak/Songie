@@ -164,8 +164,13 @@ Map<String, Object?> discordActivity(
   final artist = track.artist.trim();
   final album = track.album?.trim();
   return {
-    // "Listening to Songies", with a progress bar from the timestamps.
+    // A "Listening to" activity, with a progress bar from the timestamps.
     'type': 2,
+    // What the member list and the profile's short status say after
+    // "Listening to": the artist (1, the `state`), or the title (2, the
+    // `details`) for a song without one, rather than "Songies" (0, the
+    // application's name).
+    'status_display_type': artist.isNotEmpty ? 1 : 2,
     'details': _fit(track.title),
     if (artist.isNotEmpty) 'state': _fit(artist),
     'timestamps': {

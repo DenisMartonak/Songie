@@ -38,6 +38,15 @@ void main() {
       ]);
     });
 
+    test('the status names the artist, or the title without one (SON-64)', () {
+      final a = discordActivity(discordTrack('t1'), start: start);
+      // 1: Discord's member list says "Listening to <state>", the artist.
+      expect(a['status_display_type'], 1);
+      final b = discordActivity(discordTrack('t2', artist: ' '), start: start);
+      // 2: no artist, so "Listening to <details>", the title.
+      expect(b['status_display_type'], 2);
+    });
+
     test('a local file: the Songies logo, no button, no end without a '
         'duration', () {
       final a = discordActivity(discordTrack('t1'), start: start);

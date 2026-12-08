@@ -1,6 +1,6 @@
 # Discord status setup (once)
 
-Songies shows "Listening to Songies" with the song, artist and a progress bar on your Discord profile (Settings → Discord, Windows and Linux only). Discord needs an "application" for that: its name is the "Songies" in "Listening to Songies".
+Songies shows what you are listening to on your Discord profile: the short status says "Listening to <artist>" (the title for songs without an artist), and the full card shows the song, artist and a progress bar (Settings → Discord, Windows and Linux only). Discord needs an "application" for that: its name, "Songies", heads the full card.
 
 1. Open https://discord.com/developers/applications and sign in. Click **New Application**, name it `Songies`, accept the terms.
 2. On **General Information**, set the **App Icon** to `linux/packaging/songies.png` (the 512 px app icon).
@@ -12,7 +12,7 @@ Without an id the switch in Settings says "Not set up in this version of Songies
 
 ## Checking it
 
-- [ ] Discord desktop app open (on Linux the Flatpak and Snap versions work too). Settings → Discord → "Show what I'm listening to" on, then play a song: within a second or two your profile shows Listening to Songies, the title, the artist and a moving progress bar.
+- [ ] Discord desktop app open (on Linux the Flatpak and Snap versions work too). Settings → Discord → "Show what I'm listening to" on, then play a song: within a second or two the member list shows "Listening to <artist>", and your profile card shows Songies, the title, the artist and a moving progress bar.
 - [ ] A YouTube song shows its cover and a "Listen on YouTube Music" button (other people see the button; Discord hides your own).
 - [ ] Pause: the status disappears. Play: it comes back. Seek: the bar jumps to match.
 - [ ] Turn the switch off: the status disappears at once.
