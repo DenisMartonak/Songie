@@ -24,6 +24,8 @@ class FakePort implements AndroidEqualizerPort {
 }
 
 void main() {
+  group('fan-out', fanOutTests);
+
   test('a preset enables the system equalizer with mapped gains', () async {
     final port = FakePort();
     final eq = AndroidEqualizerControl(port);
@@ -88,4 +90,52 @@ class SlowPort extends FakePort {
   Future<({List<double> centersHz, double minDb, double maxDb})> bands() =>
       Completer<({List<double> centersHz, double minDb, double maxDb})>()
           .future;
+}
+
+/// A port whose effect never answers (its player hasn't loaded yet).
+class StuckPort extends FakePort {
+  @override
+  Future<void> setEnabled(bool on) => Completer<void>().future;
+
+  @override
+  Future<void> setBandGain(int i, double db) => Completer<void>().future;
+}
+
+// SON-12: with crossfade there are two players, each with its own effect.
+void fanOutTests() {
+  test('every change reaches every player, waiting only on the first', () async {
+    final a = FakePort();
+    final b = StuckPort();
+    final fan = FanOutEqualizerPort(a)..add(b);
+    await AndroidEqualizerControl(fan)
+        .apply(EqSettings(on: true, gains: EqPreset.bassBoost.gains))
+        .timeout(const Duration(seconds: 1));
+    await pumpEventQueue();
+    expect(a.enabled, isTrue);
+    expect(a.gains, hasLength(5));
+  });
+
+  test('a player added later gets the last settings', () async {
+    final a = FakePort();
+    final fan = FanOutEqualizerPort(a);
+    final eq = AndroidEqualizerControl(fan);
+    await eq.apply(EqSettings(on: true, gains: EqPreset.bassBoost.gains));
+    await pumpEventQueue();
+    final b = FakePort();
+    fan.add(b);
+    await pumpEventQueue();
+    expect(b.enabled, isTrue);
+    expect(b.gains, a.gains);
+  });
+
+  test('a removed player gets nothing more; the next one leads', () async {
+    final a = FakePort();
+    final b = FakePort();
+    final fan = FanOutEqualizerPort(a)..add(b);
+    fan.remove(a);
+    await fan.setEnabled(false);
+    expect(a.enabled, isNull);
+    expect(b.enabled, isFalse);
+    expect((await fan.bands()).centersHz, hasLength(5));
+  });
 }

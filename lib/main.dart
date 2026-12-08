@@ -73,6 +73,8 @@ import 'player/stream_resolver.dart';
 import 'player/stream_source.dart';
 import 'player/track_resolver.dart';
 import 'player/eq_presets.dart';
+import 'player/audio_backend.dart';
+import 'player/crossfade_backend.dart';
 import 'player/equalizer.dart';
 import 'providers.dart';
 import 'remote/remote_channel.dart';
@@ -281,19 +283,46 @@ Future<ProviderContainer> runSongies({
   );
   unawaited(downloads.start());
 
-  // The equalizer: Android's system effect in the player's pipeline; mpv's
-  // filter on desktop (hooked before the first mpv player is made).
+  // The equalizer: Android's system effect in each player's pipeline (the
+  // crossfade's second player gets its own, SON-12); mpv's filter on desktop
+  // (hooked before the first mpv player is made, and given to every later one).
   final androidEq = Platform.isAndroid ? AndroidEqualizer() : null;
+  final firstEqPort = androidEq == null
+      ? null
+      : JustAudioEqualizerPort(androidEq);
+  final eqPorts = firstEqPort == null ? null : FanOutEqualizerPort(firstEqPort);
   final equalizer = equalizerFor(
     android: Platform.isAndroid,
     windows: Platform.isWindows,
-    androidEq: androidEq,
+    androidPort: eqPorts,
     mpv: MediaKitMpvCommands.new,
   );
-  final backend = JustAudioBackend(
+  final firstEngine = JustAudioBackend(
     pipeline: androidEq == null
         ? null
         : AudioPipeline(androidAudioEffects: [androidEq]),
+  );
+  final enginePorts = <AudioBackend, AndroidEqualizerPort>{
+    firstEngine: ?firstEqPort,
+  };
+  var enginesMade = 0;
+  final backend = CrossfadeBackend(
+    () {
+      if (enginesMade++ == 0) return firstEngine;
+      if (eqPorts == null) return JustAudioBackend();
+      final eq = AndroidEqualizer();
+      final port = JustAudioEqualizerPort(eq);
+      eqPorts.add(port);
+      final engine = JustAudioBackend(
+        pipeline: AudioPipeline(androidAudioEffects: [eq]),
+      );
+      enginePorts[engine] = port;
+      return engine;
+    },
+    onReleased: (engine) {
+      final port = enginePorts.remove(engine);
+      if (port != null) eqPorts?.remove(port);
+    },
   );
   // Not awaited: Android's bands are only known once a song has loaded.
   unawaited(() async {
@@ -351,8 +380,9 @@ Future<ProviderContainer> runSongies({
   session.follow();
   // A guest's unplug or call pauses this device only (a local hold).
   bindAudioSession(
-    becomingNoisy: backend.becomingNoisy,
-    interruptions: backend.interruptions,
+    // The app's audio session, not one player's: any engine's streams do.
+    becomingNoisy: firstEngine.becomingNoisy,
+    interruptions: firstEngine.interruptions,
     player: player,
     inputs: inputs,
   );
