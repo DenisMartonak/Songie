@@ -20,10 +20,11 @@ RemotePresence _device(
   String? title,
   bool playing = false,
   int v = kRemoteProtocol,
+  String platform = 'linux',
 }) => RemotePresence(
   deviceId: id,
   name: 'Device $id',
-  platform: 'linux',
+  platform: platform,
   appVersion: '1.0.0',
   playing: playing,
   title: title,
@@ -139,10 +140,29 @@ void main() {
     await pump(tester);
     await open(tester);
     expect(find.text('This device'), findsOneWidget);
-    expect(find.byKey(const Key('devices.thisDevice.check')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('devices.thisDevice')),
+        matching: find.byIcon(Icons.check_rounded),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Device o'), findsOneWidget);
     expect(find.text('Some song'), findsOneWidget);
     expect(find.text('Device p'), findsOneWidget);
+  });
+
+  testWidgets('looks like the other menus: titled, with a phone or a '
+      'computer for each device (SON-52)', (tester) async {
+    await join(_device('o', platform: 'android'));
+    await join(_device('p', platform: 'windows'));
+    await pump(tester);
+    await open(tester);
+    expect(find.text('Devices'), findsWidgets);
+    Finder icon(String key, IconData data) =>
+        find.descendant(of: find.byKey(Key(key)), matching: find.byIcon(data));
+    expect(icon('devices.device.o', Icons.smartphone_rounded), findsOneWidget);
+    expect(icon('devices.device.p', Icons.computer_rounded), findsOneWidget);
   });
 
   testWidgets('none online says No other devices online', (tester) async {

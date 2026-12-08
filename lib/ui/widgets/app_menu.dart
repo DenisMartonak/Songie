@@ -107,6 +107,7 @@ class MenuEntry {
     required this.label,
     this.detail,
     this.selected,
+    this.enabled = true,
     required this.onChosen,
   });
 
@@ -119,6 +120,10 @@ class MenuEntry {
 
   /// For a choice: whether it is the one in use.
   final bool? selected;
+
+  /// False greys the row out and ignores taps (rows only); its [detail]
+  /// says why.
+  final bool enabled;
   final VoidCallback onChosen;
 }
 
@@ -153,14 +158,17 @@ class MenuPanel extends StatelessWidget {
       selected: e.selected,
       child: ListTile(
         key: e.key,
+        enabled: e.enabled,
         leading: Icon(
           e.icon,
-          color: color ?? (e.selected == true ? colors.accent : colors.text),
+          color: !e.enabled
+              ? colors.mutedText
+              : color ?? (e.selected == true ? colors.accent : colors.text),
         ),
         title: Text(
           e.label,
           style: TextStyle(
-            color: color ?? colors.text,
+            color: e.enabled ? color ?? colors.text : colors.mutedText,
             fontWeight: e.selected == true ? FontWeight.w700 : null,
           ),
         ),
