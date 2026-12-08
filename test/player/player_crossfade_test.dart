@@ -1,4 +1,6 @@
 // SON-12: PlayerService fades into the next song when one plays to its end.
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:songies/core/result.dart';
@@ -14,6 +16,11 @@ class FakeCrossfader extends FakeAudioBackend implements Crossfader {
 
   @override
   bool fading = false;
+
+  final tails = StreamController<Duration>.broadcast(sync: true);
+
+  @override
+  Stream<Duration> get fadeTails => tails.stream;
 
   @override
   Future<void> crossfadeTo(AudioSourceRef next, Duration fade) async {
@@ -79,6 +86,17 @@ void main() {
       expect(started, ['a', 'b']);
     },
   );
+
+  test('the outgoing song\'s fade time is reported as its tail', () async {
+    final tails = <String>[];
+    player.fadeTails.listen(
+      (t) => tails.add('${t.track.id}:${t.heard.inSeconds}'),
+    );
+    await playTo([a, b, c], s * 195);
+    backend.tails.add(s * 5);
+    await pumpEventQueue();
+    expect(tails, ['a:5']);
+  });
 
   test('not before the fade point', () async {
     await playTo([a, b], s * 193);

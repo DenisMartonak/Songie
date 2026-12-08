@@ -74,6 +74,7 @@ import 'player/stream_source.dart';
 import 'player/track_resolver.dart';
 import 'player/eq_presets.dart';
 import 'player/audio_backend.dart';
+import 'player/crossfade.dart';
 import 'player/crossfade_backend.dart';
 import 'player/equalizer.dart';
 import 'providers.dart';
@@ -333,9 +334,25 @@ Future<ProviderContainer> runSongies({
       ),
     );
   }());
+  // Crossfade (SON-12): the setting, kept current; the second player is let
+  // go when it is turned off. Never in a Listen together room, where every
+  // device must play the same thing at the same time.
+  var crossfadeSetting = crossfadeSecondsFrom(
+    await settings.getString(kCrossfadeSeconds),
+  );
+  settings.watchString(kCrossfadeSeconds).listen((v) {
+    crossfadeSetting = crossfadeSecondsFrom(v);
+    if (crossfadeSetting == 0) unawaited(backend.releaseIdle());
+  });
+  // The container is made further down; until then no room is open.
+  ProviderContainer? appContainer;
   final player = PlayerService(
     backend,
     resolver,
+    crossfadeSeconds: () =>
+        crossfadeSetting > 0 && appContainer?.read(inRoomProvider) == true
+        ? 0
+        : crossfadeSetting,
     onMissing: scanner.markMissing,
     onTrackStarted: (track, playlistId) => history.record(track.id, playlistId),
     onUnavailable: library.markUnavailable,
@@ -353,8 +370,6 @@ Future<ProviderContainer> runSongies({
   );
   // A cover or details that land after a song was queued reach the player.
   ytTracks.changes.listen(player.updateTrack);
-  // The container is made further down; until then no room is open.
-  ProviderContainer? appContainer;
   final inputs = PlayerInputs(
     player,
     room: () => appContainer?.read(roomServiceProvider).guestView,
@@ -544,9 +559,15 @@ Future<ProviderContainer> runSongies({
     HttpInnertubeTransport(),
     session: container.read(ytAuthProvider.notifier).ensureSession,
     accountTracking: ytm.accountTracking,
+    fadeTails: player.fadeTails,
   );
   // Records listening statistics; reacts to player events only.
-  ListenRecorder(player.states, player.trackStarts, listenStore);
+  ListenRecorder(
+    player.states,
+    player.trackStarts,
+    listenStore,
+    fadeTails: player.fadeTails,
+  );
   // Shows the playing song on Discord when the setting is on (desktop, with
   // the Discord app open); reacts to player and setting changes only.
   if ((Platform.isWindows || Platform.isLinux) && kDiscordClientId.isNotEmpty) {

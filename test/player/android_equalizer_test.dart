@@ -103,17 +103,20 @@ class StuckPort extends FakePort {
 
 // SON-12: with crossfade there are two players, each with its own effect.
 void fanOutTests() {
-  test('every change reaches every player, waiting only on the first', () async {
-    final a = FakePort();
-    final b = StuckPort();
-    final fan = FanOutEqualizerPort(a)..add(b);
-    await AndroidEqualizerControl(fan)
-        .apply(EqSettings(on: true, gains: EqPreset.bassBoost.gains))
-        .timeout(const Duration(seconds: 1));
-    await pumpEventQueue();
-    expect(a.enabled, isTrue);
-    expect(a.gains, hasLength(5));
-  });
+  test(
+    'every change reaches every player, waiting only on the first',
+    () async {
+      final a = FakePort();
+      final b = StuckPort();
+      final fan = FanOutEqualizerPort(a)..add(b);
+      await AndroidEqualizerControl(fan)
+          .apply(EqSettings(on: true, gains: EqPreset.bassBoost.gains))
+          .timeout(const Duration(seconds: 1));
+      await pumpEventQueue();
+      expect(a.enabled, isTrue);
+      expect(a.gains, hasLength(5));
+    },
+  );
 
   test('a player added later gets the last settings', () async {
     final a = FakePort();

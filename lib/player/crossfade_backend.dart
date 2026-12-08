@@ -29,6 +29,7 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
 
   final _states = StreamController<BackendState>.broadcast(sync: true);
   final _errors = StreamController<Object>.broadcast(sync: true);
+  final _tails = StreamController<Duration>.broadcast(sync: true);
   StreamSubscription<BackendState>? _stateSub;
   StreamSubscription<Object>? _errorSub;
   StreamSubscription<Object>? _outgoingErrorSub;
@@ -100,6 +101,7 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
   Future<void> _finish() async {
     final outgoing = _outgoing;
     if (outgoing == null) return;
+    _tails.add(_elapsed < _fade ? _elapsed : _fade);
     _endFade();
     _setVolume(_current, _volume);
     await _quietly(outgoing.stop);
@@ -111,6 +113,7 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
     final outgoing = _outgoing;
     if (outgoing == null) return;
     final from = fadeGains(_progress).outgoing * _volume;
+    _tails.add(_elapsed);
     _endFade();
     _setVolume(_current, _volume);
     const steps = 4;
@@ -217,6 +220,9 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
   Stream<Object> get errors => _errors.stream;
 
   @override
+  Stream<Duration> get fadeTails => _tails.stream;
+
+  @override
   Future<void> dispose() async {
     _endFade();
     await _stateSub?.cancel();
@@ -226,5 +232,6 @@ class CrossfadeBackend implements AudioBackend, Crossfader {
     }
     await _states.close();
     await _errors.close();
+    await _tails.close();
   }
 }

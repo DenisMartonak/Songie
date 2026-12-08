@@ -226,6 +226,14 @@ class PlayerService {
   }) : _random = random ?? Random() {
     _sub = _backend.states.listen(_onBackendState);
     _errorSub = _backend.errors.listen(_onBackendError);
+    final backend = _backend;
+    if (backend is Crossfader) {
+      _tailSub = (backend as Crossfader).fadeTails.listen((heard) {
+        // Fades end in the order they started.
+        if (_fadingOut.isEmpty) return;
+        _fadeTails.add((track: _fadingOut.removeAt(0), heard: heard));
+      });
+    }
   }
 
   /// Past this much progress, "previous" restarts the track instead.
@@ -346,6 +354,15 @@ class PlayerService {
   int _stateEpoch = 0;
 
   Stream<PlayerState> get states => _controller.stream;
+
+  /// A song that faded out (SON-12) and how long it played while fading,
+  /// after the next one had become current: heard time that the states
+  /// stream no longer shows.
+  Stream<({Track track, Duration heard})> get fadeTails => _fadeTails.stream;
+  final _fadeTails =
+      StreamController<({Track track, Duration heard})>.broadcast();
+  StreamSubscription<Duration>? _tailSub;
+  final List<Track> _fadingOut = [];
   PlayerState get state => _state;
 
   /// Every successful start of a song: a new queue, next or previous song, a
@@ -919,6 +936,8 @@ class PlayerService {
     await _tail;
     await _sub.cancel();
     await _errorSub.cancel();
+    await _tailSub?.cancel();
+    await _fadeTails.close();
     await _controller.close();
     await _starts.close();
     await _backend.dispose();
@@ -1555,8 +1574,10 @@ class PlayerService {
     final index = _queue.indexOf(next);
     if (index < 0) return;
     try {
+      _fadingOut.add(current.track);
       await (_backend as Crossfader).crossfadeTo(source, fade);
     } catch (e, st) {
+      _fadingOut.remove(current.track);
       // The current song plays on to its end, the normal way.
       AppLog.w('Crossfading into ${next.track.id} failed', e, st);
       return;

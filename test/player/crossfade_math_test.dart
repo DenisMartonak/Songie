@@ -40,4 +40,13 @@ void main() {
       expect(fadeGains(2).incoming, closeTo(1, 1e-9));
     });
   });
+
+  test('the stored setting: off unless a number of seconds, at most 12', () {
+    expect(crossfadeSecondsFrom(null), 0);
+    expect(crossfadeSecondsFrom('junk'), 0);
+    expect(crossfadeSecondsFrom('0'), 0);
+    expect(crossfadeSecondsFrom('7'), 7);
+    expect(crossfadeSecondsFrom('40'), 12);
+    expect(crossfadeSecondsFrom('-3'), 0);
+  });
 }

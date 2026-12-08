@@ -16,6 +16,9 @@ class HeardTime {
 
   Duration get heard => _heard;
 
+  /// Adds time heard outside the position ticks (a crossfade's tail).
+  void add(Duration d) => _heard += d;
+
   /// Starts over: nothing heard and no previous position.
   void reset() {
     _heard = Duration.zero;

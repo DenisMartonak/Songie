@@ -160,6 +160,27 @@ void main() {
     });
   });
 
+  test('reports how long each outgoing song played in its fade', () {
+    fakeAsync((async) {
+      final tails = <Duration>[];
+      b.fadeTails.listen(tails.add);
+      start(async);
+      b.crossfadeTo(next, const Duration(seconds: 5));
+      async.elapse(const Duration(seconds: 6));
+      expect(tails, [const Duration(seconds: 5)]);
+      // Cut after 2 s, with a 10 s pause in between that doesn't count.
+      b.crossfadeTo(const FileSource('/c.mp3'), const Duration(seconds: 5));
+      async.elapse(const Duration(seconds: 1));
+      b.pause();
+      async.elapse(const Duration(seconds: 10));
+      b.play();
+      async.elapse(const Duration(seconds: 1));
+      b.seek(Duration.zero);
+      async.elapse(const Duration(milliseconds: 200));
+      expect(tails, [const Duration(seconds: 5), const Duration(seconds: 2)]);
+    });
+  });
+
   test('speed reaches both songs during a fade', () {
     fakeAsync((async) {
       start(async);

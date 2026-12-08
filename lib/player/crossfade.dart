@@ -24,3 +24,11 @@ Duration? fadeLength(int settingSeconds, Duration current, Duration? next) {
   final x = t.clamp(0.0, 1.0) * math.pi / 2;
   return (outgoing: math.cos(x), incoming: math.sin(x));
 }
+
+/// The longest crossfade the setting offers, in seconds.
+const int kMaxCrossfadeSeconds = 12;
+
+/// The crossfade setting as stored (seconds as text): 0, off, unless it
+/// holds a number of seconds; at most [kMaxCrossfadeSeconds].
+int crossfadeSecondsFrom(String? stored) =>
+    (int.tryParse(stored ?? '') ?? 0).clamp(0, kMaxCrossfadeSeconds);

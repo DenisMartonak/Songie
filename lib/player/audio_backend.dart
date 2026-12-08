@@ -94,4 +94,8 @@ abstract interface class Crossfader {
 
   /// Whether a fade is under way.
   bool get fading;
+
+  /// How long each outgoing song played during its fade (pauses left out),
+  /// once that fade ends or is cut: its heard time after the switch.
+  Stream<Duration> get fadeTails;
 }

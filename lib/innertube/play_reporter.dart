@@ -28,6 +28,7 @@ class PlayReporter {
     Future<PlaybackTracking?> Function(String videoId, YtSession s)?
     accountTracking,
     Random? random,
+    Stream<({Track track, Duration heard})>? fadeTails,
     // Named parameters can't be private initializing formals.
     // ignore: prefer_initializing_formals
   }) : _session = session,
@@ -35,6 +36,7 @@ class PlayReporter {
        _accountTracking = accountTracking,
        _random = random ?? Random.secure() {
     _sub = states.listen(_onState);
+    _tailSub = fadeTails?.listen(_onTail);
   }
 
   static const _cpnChars =
@@ -55,7 +57,26 @@ class PlayReporter {
   Duration? _lastPos;
   bool _reported = false;
 
-  void dispose() => _sub.cancel();
+  StreamSubscription<({Track track, Duration heard})>? _tailSub;
+
+  /// The song left last, while it may still be fading out (SON-12): its
+  /// heard time so far, unless it was reported already.
+  ({Track track, Duration heard, Duration? length})? _left;
+
+  void dispose() {
+    _sub.cancel();
+    _tailSub?.cancel();
+  }
+
+  /// A crossfade ended: the time the left song played while fading out may
+  /// make it a play.
+  void _onTail(({Track track, Duration heard}) tail) {
+    final l = _left;
+    if (l == null || l.track.id != tail.track.id) return;
+    _left = null;
+    final heard = l.heard + tail.heard;
+    if (reachedPlayNearEnd(heard, l.length)) _report(l.track, heard, heard);
+  }
 
   Track? _track;
   Duration? _length;
@@ -65,6 +86,10 @@ class PlayReporter {
     if (t?.id != _trackId) {
       // Natural end or skip: judge the song we are leaving on what was heard.
       _finish();
+      final left = _track;
+      _left = left == null || _reported
+          ? null
+          : (track: left, heard: _heard.heard, length: _length);
       _trackId = t?.id;
       _heard.reset();
       _reported = false;
@@ -80,7 +105,7 @@ class PlayReporter {
     if (_reported) return;
     _heard.onState(playing: s.playing, position: s.position);
     if (s.playing && reachedPlay(_heard.heard, _length)) {
-      _report();
+      _reportCurrent();
     } else if (!s.playing && last != null) {
       // Stopped or completed: the end of a short song may land here.
       _finish();
@@ -91,19 +116,23 @@ class PlayReporter {
   /// end tolerance for songs shorter than the threshold.
   void _finish() {
     if (_reported || _track == null) return;
-    if (reachedPlayNearEnd(_heard.heard, _length)) _report();
+    if (reachedPlayNearEnd(_heard.heard, _length)) _reportCurrent();
   }
 
-  void _report() {
-    final t = _track;
+  void _reportCurrent() {
+    final heard = _heard.heard;
+    if (_report(_track, heard, _lastPos ?? heard)) _reported = true;
+  }
+
+  /// Sends [t]'s play report; false when there is nothing to send it with.
+  bool _report(Track? t, Duration heard, Duration position) {
     final videoId = t != null && t.source == 'yt' ? t.ytVideoId : null;
-    if (videoId == null) return;
+    if (videoId == null) return false;
     final anonymous = _src.trackingFor(videoId);
     // Signed out, the stream's own tracking is all there is.
-    if (anonymous == null && _session == null) return;
-    _reported = true;
-    final heard = _heard.heard;
-    unawaited(_run(videoId, anonymous, heard, _lastPos ?? heard));
+    if (anonymous == null && _session == null) return false;
+    unawaited(_run(videoId, anonymous, heard, position));
+    return true;
   }
 
   /// A qualified play: signed in, one account-attributed `player` call gives
