@@ -50,6 +50,17 @@ class RemoteTest {
     }
 
     @Test
+    fun `a phone out of reach says why, and forgets it once found`() = runTest {
+        phone.reachable = false
+        phone.problem = "No phone is connected to this watch"
+        val r = remote()
+        assertEquals("No phone is connected to this watch", r.problem.value)
+        phone.reachable = true
+        advanceTimeBy(3_100)
+        assertEquals(null, r.problem.value)
+    }
+
+    @Test
     fun `a closed phone app is told, and noticed once it opens`() = runTest {
         phone.running = false
         val r = remote()

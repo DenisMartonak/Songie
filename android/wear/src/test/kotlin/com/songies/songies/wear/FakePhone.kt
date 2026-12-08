@@ -25,6 +25,7 @@ class FakePhone : PhoneLink {
     var sendTakesMs = 0L
     val volumesSet = mutableListOf<Int>()
     var plays: (String) -> Boolean = { true }
+    override var problem: String? = null
 
     override suspend fun send(text: String): Boolean {
         if (!reachable) return false

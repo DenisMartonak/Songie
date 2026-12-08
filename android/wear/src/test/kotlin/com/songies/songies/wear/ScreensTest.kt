@@ -251,4 +251,12 @@ class ScreensTest {
         compose.onNodeWithText("Can't reach Songies on your phone").assertIsDisplayed()
         shot("nophone")
     }
+
+    @Test
+    fun `no phone, with the reason`() {
+        phone.reachable = false
+        phone.problem = "Play services error 17 (API_UNAVAILABLE)"
+        show()
+        compose.onNodeWithText("Play services error 17 (API_UNAVAILABLE)").assertIsDisplayed()
+    }
 }

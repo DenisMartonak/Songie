@@ -24,6 +24,11 @@ class Remote(
     private val _connection = MutableStateFlow(Connection.CONNECTING)
     val connection: StateFlow<Connection> = _connection.asStateFlow()
 
+    private val _problem = MutableStateFlow<String?>(null)
+
+    /** Why the phone can't be reached, when the link knows (SON-63). */
+    val problem: StateFlow<String?> = _problem.asStateFlow()
+
     private val _playback = MutableStateFlow<Playback?>(null)
     val playback: StateFlow<Playback?> = _playback.asStateFlow()
 
@@ -51,6 +56,7 @@ class Remote(
         greeting = scope.launch {
             while (true) {
                 val sent = link.send(encode("hello"))
+                _problem.value = if (sent) null else link.problem
                 if (!sent) {
                     _connection.value = Connection.NO_PHONE
                 } else if (_connection.value == Connection.NO_PHONE) {

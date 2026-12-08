@@ -44,8 +44,15 @@ An update is installed the same way, from step 5 (the pairing is kept).
 
 ## When it doesn't connect
 
-- **Can't reach Songies on your phone:** the phone is out of reach, has an
-  older Songies, or one signed with another key (a debug build).
+- **Can't reach Songies on your phone:** the line under it says why:
+  - *No phone is connected to this watch:* the watch has lost its phone
+    (Bluetooth off, or the Galaxy Wearable app isn't connected).
+  - *PHONE is connected, but no Songies signed with the same key answers on
+    it:* the phone has no Songies, an older one, or one from somewhere else
+    than the watch app (a debug build).
+  - *Play services error N (NAME)* or *Sending to the phone failed:* Google
+    Play services on the watch refused. The watch's log has the details
+    (`adb logcat -s Songies`).
 - **Songies is closed on your phone:** open it there, or tap **Open on phone**.
 
 ## Building

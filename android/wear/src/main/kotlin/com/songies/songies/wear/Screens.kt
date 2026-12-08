@@ -144,13 +144,14 @@ private fun PlayerScreen(
     onLibrary: () -> Unit,
 ) {
     val connection by remote.connection.collectAsState()
+    val problem by remote.problem.collectAsState()
     val playback by remote.playback.collectAsState()
     val p = playback
     ScreenScaffold {
         when {
             connection == Connection.NO_PHONE -> Message(
                 "Can't reach Songies on your phone",
-                "Is the phone near, with the newest Songies on it?",
+                problem ?: "Is the phone near, with the newest Songies on it?",
             )
             connection == Connection.CLOSED -> Message(
                 "Songies is closed on your phone",
