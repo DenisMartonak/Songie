@@ -1,6 +1,6 @@
 # Crossfade — design
 
-Date: 2026-11-01. Status: draft for approval. Roadmap item 4 of 6 (after
+Date: 2026-11-01. Status: approved ("looks good"); revised 2026-12-08, see the end. Roadmap item 4 of 6 (after
 the equalizer, which it must keep working with).
 
 ## Why
@@ -90,3 +90,20 @@ equalizer code as it stands then.
 - The fade curve and the volume update rate (smooth to the ear, without a
   busy timer when nothing is fading).
 - How long before the fade the next song is loaded.
+
+## Revision 2026-12-08 (SON-12)
+
+Written before Listen together, remote control, the queue remake and the
+equalizer existed. The builder's calls added for them:
+
+- **Listen together:** no crossfade while this device is in a room (hosting
+  or guesting). A room keeps everyone on the same song at the same second;
+  a host switching songs seconds early would cut the guests off. The
+  setting is kept and works again after leaving the room.
+- **Remote control:** the device that plays uses its own setting; the one
+  controlling it changes nothing.
+- **Equalizer:** desktop already gives every mpv player the equalizer
+  (including one made later). On Android the equalizer is an effect in one
+  player's pipeline, so the second player gets its own effect, and every
+  change reaches both.
+- **Speed:** a speed change applies to both players.
