@@ -84,3 +84,14 @@ abstract class AudioBackend {
   Stream<Object> get errors;
   Future<void> dispose();
 }
+
+/// An [AudioBackend] that can blend into the next source (SON-12).
+abstract interface class Crossfader {
+  /// Starts [next] silently and fades it in over [fade] while the current
+  /// source fades out; from the call on, the backend reports [next]. Throws,
+  /// with nothing switched, when [next] can't be loaded.
+  Future<void> crossfadeTo(AudioSourceRef next, Duration fade);
+
+  /// Whether a fade is under way.
+  bool get fading;
+}
