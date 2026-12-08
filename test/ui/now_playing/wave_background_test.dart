@@ -135,6 +135,13 @@ void main() {
     });
   }
 
+  uiTest('they move about 2.5 wave-seconds every second', (tester) async {
+    await pump(tester);
+    final before = painter(tester).time.value;
+    await tester.pump(const Duration(seconds: 1));
+    expect(painter(tester).time.value - before, closeTo(2.5, 0.1));
+  });
+
   uiTest('paused, they stand still', (tester) async {
     await pump(tester);
     await real(tester, h.player.pause);

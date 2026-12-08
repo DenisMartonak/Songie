@@ -37,7 +37,7 @@ final movingBackgroundProvider = Provider<bool>((ref) {
   return setting.value ?? setting.hasError;
 });
 
-/// Now Playing's background: the playing cover's colours in slow waves, under
+/// Now Playing's background: the playing cover's colours in flowing waves, under
 /// [waveScrim]. They move while the music plays, unless the setting is off or
 /// motion is reduced. Without a cover's colours it shows [fallback].
 class WaveBackground extends ConsumerStatefulWidget {
@@ -114,6 +114,10 @@ class _WavesState extends State<_Waves> {
   /// than a ticker, which would draw at the screen's full rate.
   static const Duration _frame = Duration(milliseconds: 33);
 
+  /// How fast the waves move: wave-seconds per second. 1 was too slow to
+  /// notice while listening.
+  static const double _speed = 2.5;
+
   /// Seconds the waves have moved; they start in the middle of things.
   final ValueNotifier<double> _time = ValueNotifier(20);
   Timer? _timer;
@@ -142,7 +146,7 @@ class _WavesState extends State<_Waves> {
     _timer = moving
         ? Timer.periodic(
             _frame,
-            (_) => _time.value += _frame.inMilliseconds / 1000,
+            (_) => _time.value += _speed * _frame.inMilliseconds / 1000,
           )
         : null;
   }
