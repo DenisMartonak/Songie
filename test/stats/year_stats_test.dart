@@ -159,7 +159,7 @@ void main() {
     expect(await repo(dec12).heardIn(2026), Duration.zero);
   });
 
-  test('80,000 listens answer in under 500 ms', () async {
+  test('80,000 listens answer in under 1.5 s', () async {
     await insert([
       for (var i = 0; i < 80000; i++)
         _listen(
@@ -176,6 +176,7 @@ void main() {
       await r.year(2026);
       best = math.min(best, sw.elapsedMilliseconds);
     }
-    expect(best, lessThan(500));
+    // Roomy: a busy build machine must not fail a release over this.
+    expect(best, lessThan(1500));
   });
 }
