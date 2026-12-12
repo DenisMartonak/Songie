@@ -16,6 +16,7 @@ import 'account_section.dart';
 import 'auth_screens.dart';
 import 'edit_profile_sheet.dart';
 import 'sync_warning.dart';
+import '../recap/recap_banner.dart';
 
 /// Your profile: the [ProfileView] with Edit profile and a ⋯ menu (Log
 /// out, Delete account). Signed out, Sign up and Log in (what a "Sign in"
@@ -179,7 +180,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       menu: menu,
       notice: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [const SyncWarning(), ?_errorText(context, center: true)],
+        children: [
+          const SyncWarning(),
+          ?_errorText(context, center: true),
+          const RecapBanner(padding: EdgeInsets.fromLTRB(16, 8, 16, 8)),
+        ],
       ),
     );
   }

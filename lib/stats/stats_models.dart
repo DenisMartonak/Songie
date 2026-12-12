@@ -135,3 +135,59 @@ class PeriodStats {
   /// No listens in the period (listens always have heard time).
   bool get isEmpty => total == Duration.zero;
 }
+
+/// The month or day of a year with the most listening.
+class BusyTime {
+  const BusyTime({
+    required this.start,
+    required this.isDay,
+    required this.heard,
+    required this.topSong,
+  });
+
+  /// Local midnight of the day, or of the month's first day.
+  final DateTime start;
+
+  /// A day rather than a month.
+  final bool isDay;
+  final Duration heard;
+
+  /// The most-played song of that time; null when none reached a play.
+  final SongStat? topSong;
+}
+
+/// A calendar year's listening, for the recap (SON-68).
+class YearStats {
+  const YearStats({
+    required this.year,
+    required this.total,
+    required this.songCount,
+    required this.artistCount,
+    required this.firstListen,
+    required this.months,
+    required this.busiest,
+    required this.topSongs,
+    required this.topArtists,
+  });
+
+  final int year;
+  final Duration total;
+
+  /// Different songs and artists played at least once.
+  final int songCount;
+  final int artistCount;
+
+  /// The local time of the year's first listen; null without any.
+  final DateTime? firstListen;
+
+  /// January up to now, or to December for a past year.
+  final List<StatsBucket> months;
+
+  /// The busiest month, or day while there are under three months of
+  /// listening; null without any.
+  final BusyTime? busiest;
+
+  /// At most 10 each, best first, all played at least once.
+  final List<SongStat> topSongs;
+  final List<ArtistStat> topArtists;
+}

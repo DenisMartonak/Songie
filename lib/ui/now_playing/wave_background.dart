@@ -40,16 +40,45 @@ final movingBackgroundProvider = Provider<bool>((ref) {
 /// Now Playing's background: the playing cover's colours in flowing waves, under
 /// [waveScrim]. They move while the music plays, unless the setting is off or
 /// motion is reduced. Without a cover's colours it shows [fallback].
-class WaveBackground extends ConsumerStatefulWidget {
+class WaveBackground extends ConsumerWidget {
   const WaveBackground({required this.fallback, super.key});
 
   final Widget fallback;
 
   @override
-  ConsumerState<WaveBackground> createState() => _WaveBackgroundState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (artRef, playing) = ref.watch(
+      playerViewStateProvider.select(
+        (s) => (s.value?.current?.artworkRef, s.value?.playing ?? false),
+      ),
+    );
+    return CoverWaves(
+      artworkRef: artRef,
+      moving: playing && ref.watch(movingBackgroundProvider),
+      fallback: fallback,
+    );
+  }
 }
 
-class _WaveBackgroundState extends ConsumerState<WaveBackground> {
+/// The colours of the cover [artworkRef] in waves under [waveScrim], which
+/// move while [moving] (never with reduced motion); [fallback] without them.
+class CoverWaves extends ConsumerStatefulWidget {
+  const CoverWaves({
+    required this.artworkRef,
+    required this.moving,
+    required this.fallback,
+    super.key,
+  });
+
+  final String? artworkRef;
+  final bool moving;
+  final Widget fallback;
+
+  @override
+  ConsumerState<CoverWaves> createState() => _CoverWavesState();
+}
+
+class _CoverWavesState extends ConsumerState<CoverWaves> {
   /// The last cover's colours, kept while the next one's load: the theme's
   /// colours never flash between two songs.
   List<Color>? _waves;
@@ -59,16 +88,10 @@ class _WaveBackgroundState extends ConsumerState<WaveBackground> {
 
   @override
   Widget build(BuildContext context) {
-    final (artRef, playing) = ref.watch(
-      playerViewStateProvider.select(
-        (s) => (s.value?.current?.artworkRef, s.value?.playing ?? false),
-      ),
-    );
-    final palette = ref.watch(artPaletteProvider(artRef));
+    final palette = ref.watch(artPaletteProvider(widget.artworkRef));
     if (!palette.isLoading) _waves = _wavesOf(palette.value);
     final waves = _waves;
     final motion = Motion.of(context);
-    final moving = ref.watch(movingBackgroundProvider) && !motion.reduced;
     final program = ref.watch(waveProgramProvider).value;
     return AnimatedSwitcher(
       duration: motion.emphasized,
@@ -81,7 +104,7 @@ class _WaveBackgroundState extends ConsumerState<WaveBackground> {
               tween: _ColorsTween(end: waves),
               duration: motion.colour,
               builder: (context, colors, _) => VisibleTicker(
-                active: playing && moving,
+                active: widget.moving && !motion.reduced,
                 child: _Waves(colors: colors, program: program),
               ),
             ),

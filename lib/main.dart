@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_session/audio_session.dart' show AudioInterruptionType;
 import 'package:path/path.dart' as p;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -78,6 +79,9 @@ import 'player/crossfade.dart';
 import 'player/crossfade_backend.dart';
 import 'player/equalizer.dart';
 import 'providers.dart';
+import 'recap/preview_fetcher.dart';
+import 'recap/recap_music.dart';
+import 'recap/recap_providers.dart';
 import 'remote/remote_channel.dart';
 import 'router.dart';
 import 'sync/cloud/cloud_files.dart';
@@ -190,6 +194,8 @@ Future<ProviderContainer> runSongies({
   final runner = await _ytDlpRunner(paths, settings);
   final cookiesDir = Directory(p.join(paths.root.path, 'tmp'));
   _deleteLeftoverCookies(cookiesDir);
+  final recapDir = Directory(p.join(cookiesDir.path, 'recap'));
+  deleteRecapCopies(recapDir);
   final ytClient = YtDlpClient(runner, cookiesDir: cookiesDir);
   final thumbnails = ThumbnailFetcher(
     artCache,
@@ -535,6 +541,25 @@ Future<ProviderContainer> runSongies({
             SupabaseRemoteChannel(() => Supabase.instance.client, userId),
       ),
       playerInputsProvider.overrideWithValue(inputs),
+      recapMusicProvider.overrideWithValue(
+        () => RecapMusic(
+          player: player,
+          resolver: resolver,
+          trackById: library.trackById,
+          fetch: fetchPreview,
+          dir: recapDir,
+          engine: JustAudioBackend.new,
+        ),
+      ),
+      // Made anew each time: these streams can be listened to once.
+      recapQuietProvider.overrideWithValue(
+        () => [
+          firstEngine.becomingNoisy,
+          firstEngine.interruptions.where(
+            (e) => e.begin && e.type != AudioInterruptionType.duck,
+          ),
+        ],
+      ),
       ...extraOverrides,
     ],
   );

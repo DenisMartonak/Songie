@@ -17,6 +17,7 @@ import '../motion/motion.dart';
 import '../motion/pressable.dart';
 import '../motion/shimmer.dart';
 import '../remote/devices_button.dart';
+import '../recap/recap_banner.dart';
 import '../room/room_button.dart';
 import '../shell/adaptive_shell.dart';
 import '../account/avatar.dart' show AccountButton;
@@ -142,6 +143,11 @@ class HomePage extends ConsumerWidget {
                 slivers: [
                   SliverToBoxAdapter(
                     child: _Header(greeting: greeting, showSettings: isPhone),
+                  ),
+                  const SliverToBoxAdapter(
+                    child: RecapBanner(
+                      padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    ),
                   ),
                   if (loading)
                     const SliverToBoxAdapter(child: _SkeletonTiles())
