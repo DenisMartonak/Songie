@@ -24,7 +24,8 @@ class RecapCard {
 }
 
 /// The cards of [year]. Different songs where the year has enough of them;
-/// with fewer, they come round again, so every card has one.
+/// with fewer, they come round again, so every card has one. Cards about songs
+/// or artists are left out of a year without any.
 List<RecapCard> recapCards(YearStats year) {
   final songs = year.topSongs;
   RecapCard card(RecapCardKind kind, int rank) {
@@ -35,7 +36,7 @@ List<RecapCard> recapCards(YearStats year) {
 
   final busy = year.busiest?.topSong;
   final artist = year.topArtists.firstOrNull;
-  return [
+  final cards = [
     card(RecapCardKind.intro, 1),
     card(RecapCardKind.minutes, 2),
     card(RecapCardKind.variety, 3),
@@ -56,5 +57,17 @@ List<RecapCard> recapCards(YearStats year) {
     card(RecapCardKind.topSong, 0),
     card(RecapCardKind.topSongs, 4),
     card(RecapCardKind.summary, 0),
+  ];
+  return [
+    for (final c in cards)
+      if (switch (c.kind) {
+        RecapCardKind.variety ||
+        RecapCardKind.topSong ||
+        RecapCardKind.topSongs => songs.isNotEmpty,
+        RecapCardKind.topArtists => artist != null,
+        RecapCardKind.busiest => year.busiest != null,
+        _ => true,
+      })
+        c,
   ];
 }

@@ -7,6 +7,7 @@ import 'ui/library/library_page.dart';
 import 'ui/motion/motion.dart';
 import 'ui/playlist/playlist_page.dart';
 import 'ui/now_playing/now_playing_page.dart';
+import 'ui/recap/recap_page.dart';
 import 'ui/search/search_page.dart';
 import 'ui/settings/settings_categories.dart';
 import 'ui/settings/settings_page.dart';
@@ -195,6 +196,7 @@ GoRouter buildRouter({
           '${Uri.encodeComponent(state.pathParameters['id']!)}',
     ),
     GoRoute(path: nowPlayingLocation, pageBuilder: nowPlayingPage),
+    GoRoute(path: recapLocation, pageBuilder: recapPage),
   ],
 );
 

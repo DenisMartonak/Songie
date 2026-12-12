@@ -61,14 +61,27 @@ void main() {
   });
 
   test('with few songs every card still has one', () {
-    expect(tracks(_year(songs: 1, busy: null, artist: null)), [
-      for (var i = 0; i < 8; i++) 's1',
+    expect(tracks(_year(songs: 1, busy: null)), [
+      's1', 's1', 's1', 's1', 'fan', 's1', 's1', 's1', //
     ]);
     expect(tracks(_year(songs: 2)), [
       's2', 's1', 's2', 'busy', 'fan', 's1', 's1', 's1', //
     ]);
-    expect(tracks(_year(songs: 0, busy: null, artist: null)), [
-      for (var i = 0; i < 8; i++) null,
+  });
+
+  test('cards with nothing to show are left out', () {
+    List<RecapCardKind> kinds(YearStats y) => [
+      for (final c in recapCards(y)) c.kind,
+    ];
+    expect(kinds(_year(artist: null)), [
+      for (final k in RecapCardKind.values)
+        if (k != RecapCardKind.topArtists) k,
+    ]);
+    expect(kinds(_year(songs: 0, busy: null, artist: null)), [
+      RecapCardKind.intro,
+      RecapCardKind.minutes,
+      RecapCardKind.busiest,
+      RecapCardKind.summary,
     ]);
   });
 
