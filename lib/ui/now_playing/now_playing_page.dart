@@ -27,6 +27,7 @@ import '../widgets/song_menu.dart';
 import 'now_playing_controls.dart';
 import 'now_playing_header.dart';
 import 'now_playing_queue.dart';
+import 'player_snow.dart';
 import 'wave_background.dart';
 
 /// Builds the `/now-playing` page for the window it opens in: a full-screen
@@ -436,55 +437,53 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage>
       final side = _tab == NowPlayingTab.queue
           ? NowPlayingTab.queue
           : NowPlayingTab.lyrics;
-      final page = Stack(
-        children: [
-          const Positioned.fill(child: _Background()),
-          SafeArea(
-            child: Column(
-              children: [
-                NowPlayingTopBar(
-                  side: side,
-                  onSide: (tab) => setState(() => _tab = tab),
-                  onClose: _close,
-                ),
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Only the player column starts the drag: the lyrics
-                      // and the queue keep the mouse for their own scrolling
-                      // (and the queue's reordering).
-                      Expanded(
-                        flex: 5,
-                        child: _dragHandle(
-                          Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 620),
-                              child: const _PlayerTab(wide: true),
-                            ),
+      final page = PlayerSnow(
+        background: const _Background(),
+        child: SafeArea(
+          child: Column(
+            children: [
+              NowPlayingTopBar(
+                side: side,
+                onSide: (tab) => setState(() => _tab = tab),
+                onClose: _close,
+              ),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Only the player column starts the drag: the lyrics
+                    // and the queue keep the mouse for their own scrolling
+                    // (and the queue's reordering).
+                    Expanded(
+                      flex: 5,
+                      child: _dragHandle(
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 620),
+                            child: const _PlayerTab(wide: true),
                           ),
-                          wide: true,
                         ),
+                        wide: true,
                       ),
-                      Expanded(
-                        flex: 6,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 16),
-                          child: side == NowPlayingTab.queue
-                              ? const NowPlayingQueue()
-                              : const LyricsView(
-                                  key: Key('nowPlaying.lyrics'),
-                                  density: LyricsDensity.stage,
-                                ),
-                        ),
+                    ),
+                    Expanded(
+                      flex: 6,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 16),
+                        child: side == NowPlayingTab.queue
+                            ? const NowPlayingQueue()
+                            : const LyricsView(
+                                key: Key('nowPlaying.lyrics'),
+                                density: LyricsDensity.stage,
+                              ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       );
       return AnimatedBuilder(
         animation: _drag,
@@ -500,35 +499,34 @@ class _NowPlayingPageState extends ConsumerState<NowPlayingPage>
       );
     }
 
-    final body = Stack(
-      children: [
-        const Positioned.fill(child: _Background()),
-        SafeArea(
-          child: Column(
-            children: [
-              NowPlayingHeader(wide: false, onClose: _close),
-              NowPlayingTabs(selected: _tab, onChanged: _selectTab),
-              Expanded(
-                child: PageView(
-                  key: const Key('nowPlaying.pages'),
-                  controller: _pages,
-                  onPageChanged: _onPageChanged,
-                  children: [
-                    for (final tab in NowPlayingTab.values)
-                      _KeepAlive(
-                        child: switch (tab) {
-                          NowPlayingTab.player => const _PlayerTab(),
-                          NowPlayingTab.lyrics => const _LyricsTab(),
-                          NowPlayingTab.queue => const NowPlayingQueue(),
-                        },
-                      ),
-                  ],
-                ),
+    final body = PlayerSnow(
+      background: const _Background(),
+      pages: _pages,
+      child: SafeArea(
+        child: Column(
+          children: [
+            NowPlayingHeader(wide: false, onClose: _close),
+            NowPlayingTabs(selected: _tab, onChanged: _selectTab),
+            Expanded(
+              child: PageView(
+                key: const Key('nowPlaying.pages'),
+                controller: _pages,
+                onPageChanged: _onPageChanged,
+                children: [
+                  for (final tab in NowPlayingTab.values)
+                    _KeepAlive(
+                      child: switch (tab) {
+                        NowPlayingTab.player => const _PlayerTab(),
+                        NowPlayingTab.lyrics => const _LyricsTab(),
+                        NowPlayingTab.queue => const NowPlayingQueue(),
+                      },
+                    ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
 
     return _dragHandle(

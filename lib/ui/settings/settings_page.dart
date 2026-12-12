@@ -15,6 +15,7 @@ import '../../theme/app_theme.dart';
 import '../../update/update_controller.dart';
 import '../library/add_folder_flow.dart';
 import '../motion/motion.dart';
+import '../now_playing/player_snow.dart';
 import '../now_playing/wave_background.dart' show movingBackgroundProvider;
 import '../bug_report/bug_report_form.dart';
 import 'mini_player_settings.dart';
@@ -559,6 +560,29 @@ class AppearanceSection extends ConsumerWidget {
                     .read(settingsRepositoryProvider)
                     .setBool(kMovingPlayerBackground, v),
         ),
+        if (ref.watch(snowSeasonProvider))
+          SwitchListTile(
+            key: const Key('settings.playerSnow'),
+            title: Text(
+              'Snow in the player',
+              style: TextStyle(color: colors.text),
+            ),
+            subtitle: Text(
+              ref.watch(reduceMotionProvider)
+                  ? 'Off while Reduce animations is on'
+                  : 'Until January 6. Uses some battery while the player is '
+                        'open.',
+              style: TextStyle(color: colors.mutedText, fontSize: 12),
+            ),
+            value:
+                ref.watch(playerSnowSettingProvider) &&
+                !ref.watch(reduceMotionProvider),
+            onChanged: ref.watch(reduceMotionProvider)
+                ? null
+                : (v) => ref
+                      .read(settingsRepositoryProvider)
+                      .setBool(kPlayerSnow, v),
+          ),
         const MiniPlayerSetting(),
       ],
     );

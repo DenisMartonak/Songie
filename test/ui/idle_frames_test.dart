@@ -23,6 +23,7 @@ import 'package:songies/theme/theme_spec.dart';
 import 'package:songies/ui/home/home_page.dart';
 import 'package:songies/ui/motion/equalizer_bars.dart';
 import 'package:songies/ui/now_playing/now_playing_page.dart';
+import 'package:songies/ui/now_playing/player_snow.dart';
 import 'package:songies/ui/settings/storage_usage.dart';
 import 'package:songies/ui/shell/window_controls.dart';
 import 'package:songies/ui/ytm/ytm_shelf_row.dart';
@@ -121,6 +122,8 @@ void main() {
               ),
             ),
           ),
+          // The player's snow falls while paused too, on purpose (SON-70).
+          snowSeasonProvider.overrideWith((_) => false),
           resolvedFontFamilyProvider.overrideWithValue('Outfit'),
           coverPaletteProvider.overrideWith((ref) => Stream.value(null)),
           playlistsProvider.overrideWith((ref) => Stream.value(_playlists)),

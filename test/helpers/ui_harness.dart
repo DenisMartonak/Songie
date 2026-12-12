@@ -40,6 +40,7 @@ import 'fake_cloud_sync.dart';
 import 'package:songies/innertube/yt_sign_in.dart';
 import 'package:songies/youtube/deno_installer.dart';
 import 'package:songies/youtube/js_runtime.dart';
+import 'package:songies/ui/now_playing/player_snow.dart';
 
 import 'fake_import_service.dart';
 import 'fake_network_status.dart';
@@ -254,6 +255,9 @@ class UiHarness {
   /// The app's clock; tests move it to exercise time-dependent text.
   DateTime Function() now = DateTime.now;
 
+  /// Off, so tests run the same in December as in July.
+  bool snowSeason = false;
+
   /// Replaced per test to fake the native dialogs.
   Future<FolderPick> Function() folderPicker = () async =>
       const FolderPickCancelled();
@@ -305,6 +309,7 @@ class UiHarness {
     searchRepositoryProvider.overrideWithValue(search),
     playHistoryRepositoryProvider.overrideWithValue(history),
     nowProvider.overrideWithValue(() => now()),
+    snowSeasonProvider.overrideWith((_) => snowSeason),
     libraryScannerProvider.overrideWithValue(scanner),
     playerServiceProvider.overrideWithValue(player),
     folderPickerProvider.overrideWithValue(() => folderPicker()),

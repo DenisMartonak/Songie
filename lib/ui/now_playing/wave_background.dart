@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FragmentProgram, FragmentShader;
 
@@ -11,6 +10,7 @@ import '../../providers.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/contrast.dart';
 import '../../theme/cover_palette.dart';
+import '../motion/frame_clock.dart';
 import '../motion/motion.dart';
 import '../motion/visible_ticker.dart';
 
@@ -110,17 +110,13 @@ class _Waves extends StatefulWidget {
 }
 
 class _WavesState extends State<_Waves> {
-  /// 30 frames a second are plenty for something this slow. A timer rather
-  /// than a ticker, which would draw at the screen's full rate.
-  static const Duration _frame = Duration(milliseconds: 33);
-
   /// How fast the waves move: wave-seconds per second. 1 was too slow to
   /// notice while listening.
   static const double _speed = 2.5;
 
   /// Seconds the waves have moved; they start in the middle of things.
   final ValueNotifier<double> _time = ValueNotifier(20);
-  Timer? _timer;
+  bool _moving = false;
   FragmentShader? _shader;
 
   @override
@@ -141,19 +137,20 @@ class _WavesState extends State<_Waves> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final moving = TickerMode.valuesOf(context).enabled;
-    if (moving == (_timer != null)) return;
-    _timer?.cancel();
-    _timer = moving
-        ? Timer.periodic(
-            _frame,
-            (_) => _time.value += _speed * _frame.inMilliseconds / 1000,
-          )
-        : null;
+    if (moving == _moving) return;
+    _moving = moving;
+    if (moving) {
+      decorationClock.addListener(_tick);
+    } else {
+      decorationClock.removeListener(_tick);
+    }
   }
+
+  void _tick() => _time.value += _speed * FrameClock.seconds;
 
   @override
   void dispose() {
-    _timer?.cancel();
+    decorationClock.removeListener(_tick);
     _time.dispose();
     _shader?.dispose();
     super.dispose();
