@@ -716,6 +716,38 @@ void main() {
       expect(tester.widget<SwitchListTile>(toggle).onChanged, isNull);
       expect(find.text('Off while Reduce animations is on'), findsOneWidget);
     });
+
+    uiTest('Snow in the player can be turned off, in its season only', (
+      tester,
+    ) async {
+      final toggle = find.byKey(const Key('settings.playerSnow'));
+      await pumpSettings(tester, location: '/settings/appearance');
+      expect(toggle, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+
+      h.snowSeason = true;
+      await pumpSettings(tester, location: '/settings/appearance');
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await settle(tester);
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      expect(
+        await real(
+          tester,
+          () => SettingsRepository(h.db).getBool(kPlayerSnow, fallback: true),
+        ),
+        isFalse,
+      );
+
+      // Reduce animations decides it.
+      await tester.ensureVisible(
+        find.byKey(const Key('settings.reduceMotion')),
+      );
+      await tester.tap(find.byKey(const Key('settings.reduceMotion')));
+      await settle(tester);
+      expect(tester.widget<SwitchListTile>(toggle).onChanged, isNull);
+    });
   });
 
   group('discord', () {

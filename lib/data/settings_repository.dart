@@ -23,6 +23,10 @@ const kReduceMotion = 'reduce_motion';
 /// battery). Device-local: never synced.
 const kMovingPlayerBackground = 'moving_player_background';
 
+/// Whether snow falls in Now Playing around Christmas (on by default).
+/// Device-local: never synced.
+const kPlayerSnow = 'player_snow';
+
 /// Whether the desktop right pane is open. Device-local: never synced.
 const kRightPaneOpen = 'right_pane_open';
 

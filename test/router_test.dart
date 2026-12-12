@@ -16,6 +16,7 @@ import 'package:songies/player/track_resolver.dart';
 import 'package:songies/downloads/download_service.dart';
 import 'package:songies/providers.dart';
 import 'package:songies/router.dart';
+import 'package:songies/ui/now_playing/player_snow.dart';
 import 'package:songies/ui/home/home_page.dart';
 import 'package:songies/ui/library/library_page.dart';
 import 'package:songies/ui/motion/motion.dart';
@@ -73,6 +74,7 @@ Future<GoRouter> pumpRouter(
         playerServiceProvider.overrideWithValue(
           PlayerService(FakeAudioBackend(), _NoTracks()),
         ),
+        snowSeasonProvider.overrideWith((_) => false),
         // The playlist page reads the library; an empty one is enough here.
         playlistsProvider.overrideWith((ref) => Stream.value(const [])),
         recentPlaylistIdsProvider.overrideWith((ref) => Stream.value(const [])),
