@@ -46,7 +46,7 @@ void main() {
     });
 
     test('closes the running app and lets [Run] relaunch it', () {
-      expect(iss, contains('CloseApplications=yes'));
+      expect(iss, contains('CloseApplications=force'));
       expect(iss, contains('RestartApplications=no'));
     });
 

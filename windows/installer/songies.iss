@@ -52,7 +52,10 @@ SolidCompression=yes
 WizardStyle=modern
 ; Close a running Songies (also when silent) but don't let the Restart
 ; Manager restart it: the [Run] entry below starts the new version.
-CloseApplications=yes
+; force: up to 1.10.0 the app could hang instead of quitting for the update,
+; and those versions run this installer. Files still in use could fail the
+; install after [InstallDelete] has already removed {app}\data.
+CloseApplications=force
 RestartApplications=no
 
 [Languages]

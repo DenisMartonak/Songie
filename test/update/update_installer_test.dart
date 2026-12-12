@@ -1,13 +1,23 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show QueryExecutor;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:songies/data/database.dart';
+import 'package:songies/data/settings_repository.dart';
 import 'package:songies/update/android_update_installer.dart';
 import 'package:songies/update/update_installer.dart';
 
 /// Thrown by the fake `quit`, standing in for the process exiting.
 class _Quit implements Exception {}
+
+/// A database busy with something that never ends.
+class _StuckExecutor extends Fake implements QueryExecutor {
+  @override
+  Future<void> close() => Completer<void>().future;
+}
 
 class _FakeLauncher implements UpdateProcessLauncher {
   final calls = <String>[];
@@ -54,6 +64,42 @@ void main() {
 
   File write(String name, String body) =>
       File(p.join(dir.path, name))..writeAsStringSync(body);
+
+  group('quitForUpdate', () {
+    Never exitApp(int code) {
+      expect(code, 0);
+      throw _Quit();
+    }
+
+    test('quits while a covered page still holds a paused query', () async {
+      final db = AppDatabase.open(File(p.join(dir.path, 'songies.db')));
+      final first = Completer<void>();
+      // Riverpod pauses the streams of a page another page covers.
+      final sub = SettingsRepository(db).watchString('x').listen((_) {
+        if (!first.isCompleted) first.complete();
+      });
+      await first.future;
+      sub.pause();
+
+      await expectLater(
+        quitForUpdate(db, exitApp: exitApp).timeout(const Duration(seconds: 2)),
+        throwsA(isA<_Quit>()),
+      );
+    });
+
+    test('quits even when the database never closes', () async {
+      final db = AppDatabase(_StuckExecutor());
+
+      await expectLater(
+        quitForUpdate(
+          db,
+          exitApp: exitApp,
+          closeTimeout: const Duration(milliseconds: 50),
+        ).timeout(const Duration(seconds: 2)),
+        throwsA(isA<_Quit>()),
+      );
+    });
+  });
 
   group('windows', () {
     test('windows starts the installer silently, then quits', () async {

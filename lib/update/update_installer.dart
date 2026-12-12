@@ -218,13 +218,22 @@ Future<void> openDownloadPage(Uri htmlUrl) async {
 }
 
 /// Closes the database so nothing is mid-write, then exits for the installer.
-Future<Never> quitForUpdate(AppDatabase db) async {
+///
+/// Closes the executor, not [AppDatabase.close]: that first waits for every
+/// watched query's listener to hear "done", and Riverpod pauses the listeners
+/// of covered pages, so it may never finish and the app would never quit.
+/// Exits after [closeTimeout] regardless; SQLite recovers from that.
+Future<Never> quitForUpdate(
+  AppDatabase db, {
+  Never Function(int code) exitApp = exit,
+  Duration closeTimeout = const Duration(seconds: 3),
+}) async {
   try {
-    await db.close();
+    await db.executor.close().timeout(closeTimeout);
   } on Object catch (e) {
     AppLog.w('update: closing the database before the update failed: $e');
   }
-  exit(0);
+  exitApp(0);
 }
 
 final updateInstallerProvider = Provider<UpdateInstaller>((ref) {
